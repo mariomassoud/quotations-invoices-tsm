@@ -1,0 +1,22 @@
+# Postgres for testing on this computer. Only this computer can reach it.
+# Use a strong password, not this one, when the app goes online.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quotations
+      POSTGRES_PASSWORD: quotations
+      POSTGRES_DB: quotations
+    ports:
+      - "127.0.0.1:5544:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quotations -d quotations -h 127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  data:

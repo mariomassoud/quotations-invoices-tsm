@@ -1,0 +1,25 @@
+{
+  "name": "quotation-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3100 -H localhost",
+    "build": "next build",
+    "start": "next start -p 3100 -H localhost"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "dependencies": {
+    "next": "^16.2.0",
+    "quotation-app": "file:..",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.7.0"
+  }
+}

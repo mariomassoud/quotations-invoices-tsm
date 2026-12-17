@@ -1,0 +1,70 @@
+import { ask } from './ask';
+
+const OFFLINE = "Can't reach the back end. It may still be starting. Wait a moment and try again.";
+
+async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
+  let reply: Response;
+  try {
+    reply = await fetch(`/api${path}`, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new Error(OFFLINE);
+  }
+  if (reply.status === 204) return undefined as T;
+  const answer = await reply.json().catch(() => null);
+  if (reply.ok) return answer as T;
+  if (!answer) throw new Error(OFFLINE);
+  throw new Error(reply.status < 500 && typeof answer.message === 'string'
+    ? answer.message
+    : 'Something went wrong. Check the back end messages in the terminal.');
+}
+
+/**
+ * Sends a request to the back end and returns its answer, or throws a readable error.
+ * Loading waits up to 20 seconds for a back end that is still starting. Saving never
+ * repeats by itself, so nothing can be saved twice.
+ */
+export async function api<T = void>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  for (let tries = method === 'GET' ? 20 : 0; ; tries -= 1) {
+    try {
+      return await send<T>(path, method, body);
+    } catch (error) {
+      if (tries <= 0 || (error as Error).message !== OFFLINE) throw error;
+      await new Promise((resolve) => { setTimeout(resolve, 1000); });
+    }
+  }
+}
+
+/** Shows a short message in the corner of the screen. */
+export function say(text: string, bad = false) {
+  window.dispatchEvent(new CustomEvent('say', { detail: { text, bad } }));
+}
+
+export function sayError(error: unknown) {
+  say(error instanceof Error ? error.message : String(error), true);
+}
+
+/** True while a form has changes that aren't saved. The menu asks before leaving. */
+export const unsaved = { now: false };
+export const okToLeave = async () => !unsaved.now || ask({
+  title: 'Leave without saving?', text: 'Your changes to this page will be lost.', action: 'Leave', danger: true,
+});
+
+/** "2026-12-16" becomes "12/16/2026", as in the Total Site Management system. */
+export function shortDate(value: string): string {
+  if (!value) return '';
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString('en-US', {
+    year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'UTC',
+  });
+}
+
+const SYMBOLS: Record<string, string> = { USD: '$', EUR: '€', GBP: '£' };
+
+export function money(value: string, currency: string): string {
+  const [whole, decimals] = value.replace('-', '').split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ',');
+  return (SYMBOLS[currency] ?? `${currency} `) + grouped + (decimals ? `.${decimals}` : '');
+}
