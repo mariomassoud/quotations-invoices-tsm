@@ -23,7 +23,7 @@ export function SameClients({ pairs, onDone }: { pairs: [Client, Client][]; onDo
   return (
     <section className="same-clients" aria-labelledby="same-title">
       <h2 id="same-title"><Icon name="alert" />Possible duplicate clients</h2>
-      <p className="hint">Keep one name and the other is deleted. Its quotations and stores move to the name you keep.</p>
+      <p className="hint">Keep one name and the other is deleted. Its quotations, invoices and stores move to the name you keep.</p>
       {pairs.map(([a, b]) => (
         <div key={`${a.id} ${b.id}`} className="same-pair">
           {[[a, b], [b, a]].map(([keep, other]) => (

@@ -31,6 +31,8 @@ export class QuotesService {
        ORDER BY q.id DESC`,
     );
     const company = await this.company.get();
+    const invoices = await this.db.query<{ id: number; number: string; quote_ids: number[] | null }>(
+      "SELECT id, number, data->'quote_ids' AS quote_ids FROM invoices ORDER BY id");
     return rows.map(withKind).map(({ id, client_id, client, data }) => {
       const totals = calculate(data);
       return {
@@ -49,6 +51,7 @@ export class QuotesService {
         parts: data.parts.map((part, n) => ({ title: part.title, total: totals.parts[n].total })),
         lines: data.parts.flatMap((part) => part.items.map((item) => item.description)),
         missing: missingForPdf(data, client, company),
+        invoices: invoices.filter((invoice) => invoice.quote_ids?.includes(id)).map(({ id: key, number }) => ({ id: key, number })),
       };
     });
   }

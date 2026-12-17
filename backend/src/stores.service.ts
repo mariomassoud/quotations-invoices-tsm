@@ -179,6 +179,7 @@ export class StoresService {
     const pair = [id, twin].sort((a, b) => a - b);
     if ((await query('SELECT 1 FROM client_distinct WHERE a = $1 AND b = $2', pair)).length) return false;
     await query('UPDATE quotes SET client_id = $1 WHERE client_id = $2', [id, twin]);
+    await query('UPDATE invoices SET client_id = $1 WHERE client_id = $2', [id, twin]);
     await query(
       `INSERT INTO store_clients (store_id, client_id)
        SELECT store_id, $1::int FROM store_clients WHERE client_id = $2 ON CONFLICT DO NOTHING`, [id, twin]);
@@ -187,7 +188,9 @@ export class StoresService {
     await query(
       `UPDATE clients c SET contact = COALESCE(NULLIF(t.contact, ''), c.contact),
          address = COALESCE(NULLIF(t.address, ''), c.address), email = COALESCE(NULLIF(t.email, ''), c.email),
-         phone = COALESCE(NULLIF(t.phone, ''), c.phone)
+         phone = COALESCE(NULLIF(t.phone, ''), c.phone),
+         invoice_last = CASE WHEN t.invoice_code <> '' THEN t.invoice_last ELSE c.invoice_last END,
+         invoice_code = COALESCE(NULLIF(t.invoice_code, ''), c.invoice_code)
        FROM clients t WHERE c.id = $1 AND t.id = $2`, [id, twin]);
     await query('DELETE FROM clients WHERE id = $1', [twin]);
     return true;

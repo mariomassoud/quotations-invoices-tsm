@@ -1,27 +1,39 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type ClipboardEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AddressFields } from '@/components/AddressFields';
 import { KindBadge } from '@/components/Badge';
 import { ClientDialog } from '@/components/ClientDialog';
 import { Icon } from '@/components/Icon';
 import { PageHeader } from '@/components/PageHeader';
-import { PasteJob } from '@/components/PasteJob';
+import { InvoiceSheet } from '@/components/InvoiceSheet';
+import { type FoundDetails, PasteJob } from '@/components/PasteJob';
 import { Section } from '@/components/Section';
 import { StoreDialog } from '@/components/StoreDialog';
 import { type StoreChoice, StoreSearch } from '@/components/StoreSearch';
-import { api, money, okToLeave, say, sayError, unsaved } from '@/lib/api';
+import { api, money, okToLeave, say, sayError, today, unsaved } from '@/lib/api';
 import { ask } from '@/lib/ask';
+import { parseDetails } from '@/lib/parseDetails';
 import { type ParsedJob, nextAdditional } from '@/lib/parseJob';
+import { calculateCell, pasteCells } from '@/lib/cells';
 import { refreshStores } from '@/lib/refreshStores';
-import type { Client, Item, Option, Part, Quote, QuoteSummary, SavedQuote, Store, Totals } from '@/lib/types';
+import type {
+  Client, Company, Invoice, Item, Job, Option, Part, Quote, QuoteSummary, SavedInvoice, SavedQuote, Store, Totals,
+} from '@/lib/types';
 import { useUnsavedWarning } from '@/lib/useUnsavedWarning';
 
+/** This form is used for both quotations and invoices. */
+export type Doc = 'quotation' | 'invoice';
+export const PATH: Record<Doc, string> = { quotation: '/quotes', invoice: '/invoices' };
+
 export interface Loaded {
+  doc: Doc;
   id: number | null;
   clientId: number | null;
-  quote: Quote;
+  data: Quote | Invoice;
+  company: Company;
   quotes: QuoteSummary[];
   clients: Client[];
   stores: Store[];
@@ -30,8 +42,8 @@ export interface Loaded {
 // After the first save the address changes from /quotes/new to /quotes/5. This hands
 // the form over to the new page, so it doesn't have to load again.
 let justSaved: Loaded | null = null;
-export function takeJustSaved(id: string): Loaded | null {
-  const ready = justSaved && String(justSaved.id) === id ? justSaved : null;
+export function takeJustSaved(doc: Doc, id: string): Loaded | null {
+  const ready = justSaved && justSaved.doc === doc && String(justSaved.id) === id ? justSaved : null;
   justSaved = null;
   return ready;
 }
@@ -39,7 +51,8 @@ export function takeJustSaved(id: string): Loaded | null {
 // Rows get a key, so typing stays in the right row when others are added or removed.
 type Keyed<T> = T & { key: number };
 type KeyedPart = Keyed<Omit<Part, 'items'> & { items: Keyed<Item>[] }>;
-interface Form extends Omit<Quote, 'parts' | 'options'> {
+/** Has the fields of both kinds of document. The back end keeps the ones it needs. */
+interface Form extends Omit<Quote & Invoice, 'parts' | 'options'> {
   client_id: number | null;
   parts: KeyedPart[];
   options: Keyed<Option>[];
@@ -53,12 +66,13 @@ const keyedPart = (part: Part): KeyedPart =>
   keyed({ ...part, items: part.items.length ? part.items.map(keyed) : [blankItem()] });
 const blankPart = (title: string) => keyedPart({ title, findings: '', note: '', scope: '', items: [] });
 
-function toForm(quote: Quote, clientId: number | null): Form {
+function toForm(data: Quote | Invoice, clientId: number | null): Form {
   return {
-    ...quote,
+    kind: 'quotation', subject: '', number: '', service_date: '', tax_included: true, quote_ids: [], notes: '',
+    ...data,
     client_id: clientId,
-    parts: quote.parts.length ? quote.parts.map(keyedPart) : [blankPart('')],
-    options: quote.options.map(keyed),
+    parts: data.parts.length ? data.parts.map(keyedPart) : [blankPart('')],
+    options: data.options.map(keyed),
   };
 }
 
@@ -71,8 +85,9 @@ const used = (name: string, value: string) => Boolean(name.trim()) || Number(val
 
 export function QuoteForm({ loaded }: { loaded: Loaded }) {
   const router = useRouter();
-  const { id, quotes } = loaded;
-  const [form, setForm] = useState(() => toForm(loaded.quote, loaded.clientId));
+  const { doc, id, quotes } = loaded;
+  const invoice = doc === 'invoice';
+  const [form, setForm] = useState(() => toForm(loaded.data, loaded.clientId));
   const [clients, setClients] = useState(loaded.clients);
   const [stores, setStores] = useState(loaded.stores);
   const [totals, setTotals] = useState<{ form: Form; data: Totals } | null>(null);
@@ -90,6 +105,31 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
     setChanged(true);
     setForm((old) => ({ ...old, ...changes }));
   };
+
+  // A new invoice gets the client's next number, unless another one was typed
+  const suggested = useRef('');
+  // Invoices open as a sheet. The choice between sheet and form is remembered in this browser.
+  const [view, setView] = useState<'sheet' | 'form'>(() => {
+    if (!invoice) return 'form';
+    try { return localStorage.getItem('quotations-invoice-view') === 'form' ? 'form' : 'sheet'; } catch { return 'sheet'; }
+  });
+  const showAs = (next: 'sheet' | 'form') => {
+    setView(next);
+    try { localStorage.setItem('quotations-invoice-view', next); } catch { /* private window */ }
+  };
+
+  const [noCode, setNoCode] = useState(false);
+  const loadNumber = (clientId: number | null) => {
+    if (!invoice || id || clientId === null) return;
+    api<{ number: string }>(`/invoices/next?client=${clientId}`).then(({ number }) => {
+      const before = suggested.current;
+      suggested.current = number;
+      setNoCode(!number);
+      setForm((old) => (old.client_id === clientId && (!old.number || old.number === before) ? { ...old, number } : old));
+    }).catch(sayError);
+  };
+  useEffect(() => loadNumber(form.client_id), [form.client_id]);
+
   const changePart = (key: number, changes: Partial<KeyedPart>) =>
     change({ parts: form.parts.map((part) => (part.key === key ? { ...part, ...changes } : part)) });
 
@@ -110,6 +150,7 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
     setNewPart(null);
   }, [newPart]);
 
+  const docName = invoice ? 'Invoice' : 'Quotation';
   const amount = (value: string) => money(value, form.currency);
 
   /** The amount for one breakdown line, matched to the rows the totals were worked out from. */
@@ -119,6 +160,14 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
     const rows = totals.form.parts[p].items.filter((item) => used(item.description, item.price));
     const n = rows.findIndex((item) => item.key === itemKey);
     return n < 0 ? '' : amount(totals.data.parts[p].lines[n]);
+  };
+
+  /** The amount a discount or charge comes to. */
+  const optionAmount = (n: number): string => {
+    const row = totals?.form.options[n];
+    if (!totals || !row || !used(row.label, row.value)) return '';
+    const before = totals.form.options.slice(0, n).filter((option) => used(option.label, option.value)).length;
+    return amount(totals.data.options[before]);
   };
 
   const summary = useMemo(() => {
@@ -140,6 +189,7 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
   }, [totals]);
 
   const client = clients.find((c) => c.id === form.client_id);
+  const sameOrder = (q: QuoteSummary) => Boolean(form.work_order.trim()) && q.work_order === form.work_order.trim();
   // Saved stores, plus any that were only typed on earlier quotations
   const storeChoices = useMemo(() => {
     const choices: StoreChoice[] = stores.map((s) => ({ ...s, key: `store${s.id}` }));
@@ -194,6 +244,69 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
   const hasJob = form.parts.some((part) => part.findings.trim() || part.note.trim() || part.scope.trim()
     || part.items.some((item) => used(item.description, item.price)));
 
+  /** Adds a quotation to the invoice. Percentages become amounts, so each keeps its own discount. */
+  const [fromQuote, setFromQuote] = useState('');
+  const addQuotation = () => run(async () => {
+    const { data, client_id: clientId } = await api<SavedQuote>(`/quotes/${fromQuote}`);
+    const fixed = async (job: Pick<Job, 'options'>): Promise<Option[]> => {
+      if (!job.options.some((option) => option.kind === 'percent')) return job.options;
+      const { options } = await api<Totals>('/quotes/calculate', 'POST', job);
+      return job.options.filter((option) => used(option.label, option.value))
+        .map((option, n) => ({ ...option, kind: 'amount', value: options[n].replace('-', '') }));
+    };
+    const parts = hasJob ? namedParts() : [];
+    for (const part of data.parts) {
+      const taken = parts.map((one) => one.title.trim().toLowerCase());
+      const clash = parts.length > 0 && (!part.title || taken.includes(part.title.toLowerCase()));
+      parts.push(keyedPart(clash ? { ...part, title: nextAdditional(taken) } : part));
+    }
+    const options = hasJob ? [...await fixed(form), ...await fixed(data)] : data.options;
+    if (hasJob && Number(data.tax_rate) !== Number(form.tax_rate)) {
+      say(`That quotation has ${Number(data.tax_rate)}% tax and this invoice ${Number(form.tax_rate) || 0}%. Check the rate.`, true);
+    }
+    change({
+      parts, options: options.map(keyed),
+      work_order: form.work_order || data.work_order,
+      client_id: form.client_id ?? clientId,
+      ...(form.store_name.trim() ? {} : { store_name: data.store_name, store_address: data.store_address }),
+      ...(hasJob ? {} : { currency: data.currency, tax_name: data.tax_name, tax_rate: data.tax_rate }),
+      quote_ids: [...new Set([...form.quote_ids, Number(fromQuote)])],
+    });
+    setFromQuote('');
+  });
+
+  /** Finds the numbers, the client and the service location in pasted text. */
+  const readDetails = (text: string): FoundDetails => {
+    const found = parseDetails(text, clients, storeChoices);
+    const owner = clients.find((c) => c.id === (found.client_id ?? form.client_id));
+    const quotation = invoice && found.work_order && !hasJob && !/\d[\d.]*\s*x\s*\$|:\s*\$/.test(found.rest)
+      ? quotes.find((q) => q.work_order === found.work_order) : undefined;
+    const names = [
+      invoice && found.number && `invoice ${found.number}`,
+      found.work_order && `work order ${found.work_order}`,
+      (found.store_name || found.store_address) && `service location ${found.store_name || found.store_address.split('\n')[0]}`,
+      found.client_id && owner && `client ${owner.name}`,
+    ].filter((name): name is string => Boolean(name));
+    return {
+      names,
+      rest: found.rest,
+      problems: [
+        names.length > 0 && !owner && `The client isn't in the text. Choose it below${invoice ? ', and the invoice number fills in' : ''}.`,
+        found.store_address && !found.store_name && 'The store name is missing.',
+        found.store_name && !found.store_address && 'The address of that store is missing.',
+        quotation && 'You have a quotation with this work order number. Choose it under From a quotation to fill in the job.',
+      ].filter((line): line is string => Boolean(line)),
+      apply: () => change({
+        ...(invoice && found.number ? { number: found.number } : {}),
+        ...(invoice && found.date ? { date: found.date } : {}),
+        ...(invoice && found.service_date ? { service_date: found.service_date } : {}),
+        ...(found.work_order ? { work_order: found.work_order } : {}),
+        ...(found.client_id ? { client_id: found.client_id } : {}),
+        ...(found.store_name || found.store_address ? { store_name: found.store_name, store_address: found.store_address } : {}),
+      }),
+    };
+  };
+
   /** Puts a pasted job into the form, either in place of the current one or after it. */
   const fillFromText = (job: ParsedJob, replace: boolean) => {
     const parts = replace ? [] : namedParts();
@@ -211,7 +324,7 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
     const empty = !part || !(part.findings.trim() || part.note.trim() || part.scope.trim()
       || part.items.some((item) => used(item.description, item.price)));
     if (!empty && !await ask({
-      title: `Remove ${part.title.trim() || 'this part'}?`, text: 'Its text and breakdown are removed from the quotation.',
+      title: `Remove ${part.title.trim() || 'this part'}?`, text: `Its text and breakdown are removed from the ${doc}.`,
       action: 'Remove', danger: true,
     })) return;
     change({ parts: form.parts.filter((part) => part.key !== key) });
@@ -219,16 +332,16 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
 
   // Saving and PDFs ---------------------------------------------------------
   const save = async () => {
-    const saved = await api<SavedQuote>(id ? `/quotes/${id}` : '/quotes', id ? 'PUT' : 'POST', form);
+    const saved = await api<SavedQuote | SavedInvoice>(id ? `${PATH[doc]}/${id}` : PATH[doc], id ? 'PUT' : 'POST', form);
     unsaved.now = false;
     setChanged(false);
     return saved;
   };
   /** Moves a new quotation to its own address once it has been saved. */
-  const settle = (saved: SavedQuote) => {
+  const settle = (saved: SavedQuote | SavedInvoice) => {
     if (id) return;
-    justSaved = { id: saved.id, clientId: saved.client_id, quote: saved.data, quotes, clients, stores };
-    router.replace(`/quotes/${saved.id}`, { scroll: false });
+    justSaved = { doc, company: loaded.company, id: saved.id, clientId: saved.client_id, data: saved.data, quotes, clients, stores };
+    router.replace(`${PATH[doc]}/${saved.id}`, { scroll: false });
   };
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -238,7 +351,7 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
 
   const saveOnly = () => run(async () => {
     settle(await save());
-    say('Quotation saved.');
+    say(`${docName} saved.`);
   });
 
   // Ctrl+S saves, like in Excel and Word
@@ -254,13 +367,16 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
     return () => window.removeEventListener('keydown', keys);
   }, []);
 
-  const makePdf = (download: boolean) => {
+  /** Opens the PDF in a new tab, or downloads the PDF or the Excel file. */
+  const makeFile = (what: 'open' | 'pdf' | 'xlsx') => {
+    const download = what !== 'open';
+    const kind = what === 'xlsx' ? 'Excel file' : 'PDF';
     // Open the tab straight away, or the browser treats it as a pop-up.
     const tab = download ? null : window.open('', '_blank');
     return run(async () => {
       try {
-        const saved = await save(); // the PDF always matches what is on screen
-        const address = `/api/quotes/${saved.id}/pdf`;
+        const saved = await save(); // the file always matches what is on screen
+        const address = `/api${PATH[doc]}/${saved.id}/${what === 'xlsx' ? 'xlsx' : 'pdf'}`;
         if (!saved.missing && download) {
           const link = document.createElement('a');
           link.href = `${address}?download=1`;
@@ -270,7 +386,7 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
           tab.location.href = address;
         }
         settle(saved);
-        if (saved.missing) throw new Error(`Saved, but the PDF needs one more thing. ${saved.missing}`);
+        if (saved.missing) throw new Error(`Saved, but the ${kind} needs one more thing. ${saved.missing}`);
         if (!download && !tab) throw new Error('Your browser blocked the new tab. Use Download PDF instead.');
       } catch (error) {
         tab?.close();
@@ -280,42 +396,142 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
   };
 
   const duplicate = async () => {
-    if (await okToLeave()) router.push(`/quotes/new?copy=${id}`);
+    if (await okToLeave()) router.push(`${PATH[doc]}/new?copy=${id}`);
+  };
+  const createInvoice = async () => {
+    if (await okToLeave()) router.push(`/invoices/new?quote=${id}`);
+  };
+  // Empties the invoice. A saved one keeps its number and date, and only changes for good when it is saved.
+  const [fresh, setFresh] = useState(0); // a new paste box, without the result of the last paste
+  const reset = async () => {
+    if (!await ask({
+      title: id ? `Reset ${form.number.trim() || 'this invoice'}?` : 'Reset this invoice?',
+      text: `The client, service location, breakdown, discounts and notes are cleared.${
+        id ? ' The invoice number and date stay. The saved invoice only changes when you choose Save.' : ''}`,
+      action: 'Reset', danger: true,
+    })) return;
+    const { company } = loaded;
+    suggested.current = '';
+    setNoCode(false);
+    setFromQuote('');
+    setFresh(fresh + 1);
+    setForm(toForm({
+      number: id ? form.number : '', date: id ? form.date : today(), work_order: '', service_date: '', store_name: '', store_address: '',
+      currency: company.currency, tax_name: company.tax_name, tax_rate: company.tax_rate,
+      parts: [], options: [], tax_included: true, quote_ids: [], notes: '',
+    }, null));
+    unsaved.now = Boolean(id);
+    setChanged(Boolean(id));
+    say('Invoice reset.');
   };
   const remove = async () => {
     if (!await ask({
-      title: `Delete ${form.work_order.trim() || 'this quotation'}?`, text: "This can't be undone.", action: 'Delete', danger: true,
+      title: `Delete ${(invoice ? form.number : form.work_order).trim() || `this ${doc}`}?`, text: "This can't be undone.", action: 'Delete', danger: true,
     })) return;
     void run(async () => {
-      await api(`/quotes/${id}`, 'DELETE');
+      await api(`${PATH[doc]}/${id}`, 'DELETE');
       unsaved.now = false;
-      say('Quotation deleted.');
-      router.push('/');
+      say(`${docName} deleted.`);
+      router.push(invoice ? '/invoices' : '/');
     });
   };
 
-  const field = (name: 'work_order' | 'date' | 'subject' | 'store_name' | 'tax_name' | 'tax_rate') => ({
+  const field = (name: 'number' | 'work_order' | 'date' | 'service_date' | 'subject' | 'store_name' | 'notes' | 'tax_name' | 'tax_rate') => ({
     name,
     value: form[name],
     onChange: (e: { target: { value: string } }) => change({ [name]: e.target.value }),
   });
-  const kindName = form.kind === 'increase' ? 'increase' : 'quotation';
-  const title = !id ? `New ${kindName}` : form.work_order.trim() || `${kindName[0].toUpperCase()}${kindName.slice(1)}`;
+  const kindName = invoice ? 'invoice' : form.kind;
+  const title = !id ? `New ${kindName}` : (invoice ? form.number : form.work_order).trim() || `${kindName[0].toUpperCase()}${kindName.slice(1)}`;
   const state = changed ? 'Not saved yet' : id ? 'Saved' : '';
+
+  const ownInvoices = invoice || !id ? [] : quotes.find((q) => q.id === id)?.invoices ?? [];
 
   return (
     <>
       <PageHeader title={title} note={state && <span className="status">{state}</span>}>
         {id && <button type="button" className="danger" disabled={busy} onClick={remove}><Icon name="trash" />Delete</button>}
         {id && <button type="button" disabled={busy} onClick={duplicate}><Icon name="copy" />Duplicate</button>}
+        {id && !invoice && (
+          <button type="button" disabled={busy} onClick={createInvoice}><Icon name="receipt" />Create invoice</button>
+        )}
+        {invoice && <button type="button" disabled={busy} onClick={reset}><Icon name="reset" />Reset</button>}
         <button type="button" disabled={busy} onClick={saveOnly}><Icon name="save" />Save</button>
-        <button type="button" disabled={busy} onClick={() => makePdf(false)}><Icon name="file" />Open PDF</button>
-        <button type="button" className="primary" disabled={busy} onClick={() => makePdf(true)}><Icon name="download" />Download PDF</button>
+        <button type="button" disabled={busy} onClick={() => makeFile('open')}><Icon name="file" />Open PDF</button>
+        {invoice && <button type="button" disabled={busy} onClick={() => makeFile('xlsx')}><Icon name="table" />Download Excel</button>}
+        <button type="button" className="primary" disabled={busy} onClick={() => makeFile('pdf')}><Icon name="download" />Download PDF</button>
       </PageHeader>
       <form className="quote" autoComplete="off" noValidate onSubmit={(e) => e.preventDefault()}>
         <div className="cards">
-          <PasteJob startOpen={!id} hasJob={hasJob} onFill={fillFromText} />
-
+          {ownInvoices.length > 0 && (
+            <div className="notice info">
+              <Icon name="receipt" />
+              <p>Invoiced on {ownInvoices.map((one, n) => (
+                <span key={one.id}>{n > 0 && ', '}<Link href={`/invoices/${one.id}`}>{one.number || 'an invoice without a number'}</Link></span>
+              ))}.</p>
+            </div>
+          )}
+          <PasteJob key={fresh} startOpen={!id && (fresh > 0 || !form.quote_ids.length)} hasJob={hasJob} onFill={fillFromText} invoice={invoice} readDetails={readDetails} />
+          {invoice && (
+            <Section title="From a quotation" hint={hasJob
+              ? 'Adds its parts to this invoice, such as an increase for the same work order.'
+              : 'Fills in the client, store and breakdown. Or leave this and write the invoice below.'}>
+              <div className="pick">
+                <label>Quotation
+                  <select value={fromQuote} onChange={(e) => setFromQuote(e.target.value)}>
+                    <option value="">{quotes.length ? 'Choose a quotation' : 'No quotations yet'}</option>
+                    {[...quotes].sort((a, b) => Number(sameOrder(b)) - Number(sameOrder(a))).map((q) => (
+                      <option key={q.id} value={q.id} disabled={form.quote_ids.includes(q.id)}>
+                        {[`${q.kind === 'increase' ? 'INCREASE ' : ''}${q.work_order || 'No number'}`, q.client, q.store_name, money(q.total, q.currency)]
+                          .filter(Boolean).join(', ')}{form.quote_ids.includes(q.id) ? ' (already on this invoice)' : q.invoices.length ? ' (invoiced)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" disabled={busy || !fromQuote} onClick={addQuotation}>
+                  <Icon name="plus" />{hasJob ? 'Add to this invoice' : 'Use this quotation'}
+                </button>
+              </div>
+            </Section>
+          )}
+          {invoice && (
+            <div className="view">
+              <div className="segments" role="radiogroup" aria-label="Edit as">
+                {([['sheet', 'Invoice sheet'], ['form', 'Form']] as const).map(([key, name]) => (
+                  <label key={key}><input type="radio" name="view" checked={view === key} onChange={() => showAs(key)} />{name}</label>
+                ))}
+              </div>
+              <p>{view === 'sheet' ? 'Type right on the invoice. It prints the way you see it.' : 'The same invoice, field by field.'}</p>
+            </div>
+          )}
+          {invoice && view === 'sheet' && noCode && !form.number && (
+            <p className="hint">This client has no invoice code yet. Add it under Edit client to get the number filled in, or type the number yourself.</p>
+          )}
+          {invoice && view === 'sheet' && (
+            <InvoiceSheet fields={form} parts={form.parts} options={form.options} clientId={form.client_id} clients={clients}
+              stores={storeChoices} company={loaded.company}
+              taxIncluded={used('', form.tax_rate) ? null : form.tax_included}
+              tax={totals && used('', totals.form.tax_rate) ? [`${totals.form.tax_name} (${totals.form.tax_rate}%)`, amount(totals.data.tax)] : null}
+              total={totals ? amount(totals.data.total) : '--'} amountOf={lineAmount} optionAmount={optionAmount}
+              onFields={change} onClient={(client_id) => change({ client_id })} onEditClient={() => setEditingClient(client ?? 'new')}
+              onStore={chooseStore} onPart={changePart} onRemovePart={removePart} onAddPart={addAdditional}
+              onOptions={(options) => change({ options: options.map((option) => ('key' in option ? option as Keyed<Option> : keyed(option))) })}
+              onTaxIncluded={(tax_included) => change({ tax_included })} newItem={(item) => keyed(item)} />
+          )}
+          {view === 'form' && (<>
+          {invoice ? (
+          <Section title="Invoice">
+            <div className="grid">
+              <label>Invoice number<input {...field('number')} maxLength={40} /></label>
+              <label>Date<input {...field('date')} type="date" /></label>
+              <label>Work order number<input {...field('work_order')} maxLength={60} /></label>
+              <label>Service date (optional)<input {...field('service_date')} type="date" /></label>
+              {noCode && !form.number && (
+                <p className="hint wide">This client has no invoice code yet. Add it under Edit client to get the number filled in, or type the number yourself.</p>
+              )}
+            </div>
+          </Section>
+          ) : (
           <Section title="Work order">
             <div className="segments" role="radiogroup" aria-label="Type of document">
               {([['quotation', 'Quotation'], ['increase', 'INCREASE']] as const).map(([kind, name]) => (
@@ -331,8 +547,9 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
               <label className="wide">Subject (optional)<input {...field('subject')} maxLength={200} /></label>
             </div>
           </Section>
+          )}
 
-          <Section title="Prepared for">
+          <Section title={invoice ? 'Bill to' : 'Prepared for'}>
             <div className="pick">
               <label>Client
                 <select name="client_id" value={form.client_id ?? ''}
@@ -368,7 +585,7 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
           ))}
           <div className="more">
             <button type="button" id="add-part" onClick={addAdditional}><Icon name="plus" />Add an additional part</button>
-            <p>Each part gets its own breakdown and total.</p>
+            <p>{invoice ? 'Each part gets its own breakdown. The invoice shows one total.' : 'Each part gets its own breakdown and total.'}</p>
           </div>
 
           <Section title="Discounts and charges" hint="Added to or taken off the breakdown total.">
@@ -397,12 +614,21 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
             <button type="button" id="add-option"
               onClick={() => change({ options: [...form.options, blankOption()] })}><Icon name="plus" />Add a discount or charge</button>
           </Section>
+
+          {invoice && (
+            <Section title="Notes" hint="Printed under the table, above the total.">
+              <textarea {...field('notes')} aria-label="Notes" rows={3} maxLength={2000} />
+            </Section>
+          )}
+          </>)}
         </div>
 
         <aside className="card summary">
           <h2>Live summary</h2>
           <dl>
-            <dt>Type</dt><dd><KindBadge kind={form.kind} /></dd>
+            {invoice
+              ? <><dt>Invoice</dt><dd>{form.number.trim() || '--'}</dd></>
+              : <><dt>Type</dt><dd><KindBadge kind={form.kind} /></dd></>}
             <dt>Work order</dt><dd>{form.work_order.trim() || '--'}</dd>
             <dt>Client</dt><dd>{client?.name ?? '--'}</dd>
             <dt>Store</dt><dd>{form.store_name.trim() || '--'}</dd>
@@ -425,6 +651,12 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
             <label>Tax name<input {...field('tax_name')} maxLength={40} /></label>
             <label>Rate %<input {...field('tax_rate')} inputMode="decimal" /></label>
           </div>
+          {invoice && view === 'form' && !used('', form.tax_rate) && (
+            <label className="check">
+              <input type="checkbox" checked={form.tax_included} onChange={(e) => change({ tax_included: e.target.checked })} />
+              Print “Sales Taxes included”
+            </label>
+          )}
         </aside>
 
         <datalist id="line-names">{lineNames.map((name) => <option key={name} value={name} />)}</datalist>
@@ -447,6 +679,7 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
           onSaved={(saved) => {
             setClients([...clients.filter((c) => c.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
             if (form.client_id !== saved.id) change({ client_id: saved.id });
+            else loadNumber(saved.id); // the code may have changed
             setEditingClient(null);
           }} />
       )}
@@ -507,16 +740,26 @@ function PartFields({ part, number, amountOf, onChange, onRemove }: PartProps) {
             <span>Description</span><span>Qty</span><span>Price</span><span>Amount</span><span />
           </div>
           {part.items.map((item, n) => {
+            const paste = (column: number) => (event: ClipboardEvent<HTMLInputElement>) => {
+              const items = pasteCells(event.clipboardData.getData('text/plain'), part.items, n, column);
+              if (!items) return; // a single value goes into the box as usual
+              event.preventDefault();
+              onChange({ items: items.map((one) => ('key' in one ? one as Keyed<Item> : keyed(one))) });
+            };
+            const work = (name: 'quantity' | 'price') => (event: { target: { value: string } }) => {
+              const worked = calculateCell(event.target.value);
+              if (worked !== null) set({ [name]: worked });
+            };
             const set = (changes: Partial<Item>) =>
               onChange({ items: part.items.map((i) => (i.key === item.key ? { ...i, ...changes } : i)) });
             return (
               <div className="item" key={item.key}>
                 <input className="name" value={item.description} list="line-names" maxLength={300} aria-label="Description"
-                  onChange={(e) => set({ description: e.target.value })} />
+                  onPaste={paste(0)} onChange={(e) => set({ description: e.target.value })} />
                 <input className="number quantity" data-column="quantity" value={item.quantity} inputMode="decimal"
-                  aria-label="Quantity" onKeyDown={(e) => down(e, n)} onChange={(e) => set({ quantity: e.target.value })} />
+                  aria-label="Quantity" onPaste={paste(1)} onBlur={work('quantity')} onKeyDown={(e) => down(e, n)} onChange={(e) => set({ quantity: e.target.value })} />
                 <input className="number price" data-column="price" value={item.price} inputMode="decimal"
-                  aria-label="Price" onKeyDown={(e) => down(e, n)} onChange={(e) => set({ price: e.target.value })} />
+                  aria-label="Price" onPaste={paste(2)} onBlur={work('price')} onKeyDown={(e) => down(e, n)} onChange={(e) => set({ price: e.target.value })} />
                 <output aria-label="Amount">{amountOf(item.key)}</output>
                 <button type="button" className="icon" title="Remove" aria-label="Remove line"
                   onClick={() => onChange({ items: part.items.filter((i) => i.key !== item.key) })}><Icon name="trash" size={15} /></button>

@@ -27,11 +27,10 @@ export interface Option {
 /** What the document is called: a first quotation, or an increase to an approved amount. */
 export type Kind = 'quotation' | 'increase';
 
-export interface Quote {
-  kind: Kind;
+/** What quotations and invoices have in common. */
+export interface Job {
   work_order: string;
   date: string;
-  subject: string;
   store_name: string;
   store_address: string;
   currency: string;
@@ -39,6 +38,19 @@ export interface Quote {
   tax_rate: string;
   parts: Part[];
   options: Option[];
+}
+
+export interface Quote extends Job {
+  kind: Kind;
+  subject: string;
+}
+
+export interface Invoice extends Job {
+  number: string;
+  service_date: string; // shown in the Date column, '' leaves it empty
+  tax_included: boolean; // prints "Sales Taxes included" under the total
+  quote_ids: number[]; // the quotations it was made from
+  notes: string; // printed under the table
 }
 
 export interface Totals {
@@ -56,6 +68,8 @@ export interface Client {
   address: string;
   email: string;
   phone: string;
+  invoice_code: string | null; // "TH" in INV-TH-078
+  invoice_last: number; // the last number used before invoices were made here
 }
 
 export interface Store {
@@ -81,6 +95,9 @@ export interface Company {
   currency: string;
   tax_name: string;
   tax_rate: string;
+  invoice_phone: string;
+  invoice_email: string;
+  invoice_contact: string;
 }
 
 const NO_DECIMALS = ['CLP', 'ISK', 'JPY', 'KRW', 'PYG', 'UGX', 'VND', 'XAF', 'XOF'];
@@ -151,8 +168,14 @@ export function cleanClient(value: unknown): Omit<Client, 'id'> {
     address: text(row.address, 600),
     email: text(row.email, 200),
     phone: text(row.phone, 60),
+    invoice_code: text(row.invoice_code, 12).toUpperCase(),
+    invoice_last: Number(text(row.invoice_last, 12) || 0),
   };
   if (!client.name) fail("Enter the client's name.");
+  if (!/^[A-Z0-9]*$/.test(client.invoice_code)) fail('The invoice code can only have letters and numbers, such as TH.');
+  if (!Number.isInteger(client.invoice_last) || client.invoice_last < 0 || client.invoice_last > 9_999_999) {
+    fail('The last invoice number must be a whole number, such as 78.');
+  }
   return client;
 }
 
@@ -186,6 +209,9 @@ export function cleanCompany(value: unknown): Company {
     currency: cleanCurrency(row.currency),
     tax_name: text(row.tax_name, 40) || 'Tax',
     tax_rate: amount(row.tax_rate, 'Tax rate', 100),
+    invoice_phone: text(row.invoice_phone, 60),
+    invoice_email: text(row.invoice_email, 200),
+    invoice_contact: text(row.invoice_contact, 200),
   };
 }
 
@@ -206,8 +232,7 @@ function cleanPart(row: Row): Part {
   };
 }
 
-export function cleanQuote(value: unknown): Quote {
-  const row = asRow(value);
+function cleanJob(row: Row): Job {
   const options = asRows(row.options).map((option, n): Option => {
     const kind = option.kind === 'percent' ? 'percent' : 'amount';
     return {
@@ -218,10 +243,8 @@ export function cleanQuote(value: unknown): Quote {
     };
   });
   return {
-    kind: row.kind === 'increase' ? 'increase' : 'quotation',
     work_order: text(row.work_order, 60),
     date: cleanDate(row.date),
-    subject: text(row.subject, 200),
     store_name: text(row.store_name, 200),
     store_address: text(row.store_address, 600),
     currency: cleanCurrency(row.currency),
@@ -230,6 +253,45 @@ export function cleanQuote(value: unknown): Quote {
     parts: asRows(row.parts).map(cleanPart),
     options: options.filter((option) => option.label || option.value !== '0'),
   };
+}
+
+export function cleanQuote(value: unknown): Quote {
+  const row = asRow(value);
+  return { ...cleanJob(row), kind: row.kind === 'increase' ? 'increase' : 'quotation', subject: text(row.subject, 200) };
+}
+
+export function cleanInvoice(value: unknown): Invoice {
+  const row = asRow(value);
+  const number = text(row.number, 40).toUpperCase();
+  if (!/^[A-Z0-9 ._-]*$/.test(number)) fail('The invoice number can only have letters, numbers, dashes and dots.');
+  const job = cleanJob(row);
+  return {
+    ...job,
+    options: job.options.filter((option) => option.value !== '0'), // the empty discount row doesn't print
+    number,
+    service_date: cleanDate(row.service_date),
+    tax_included: row.tax_included !== false,
+    quote_ids: Array.isArray(row.quote_ids) ? row.quote_ids.filter((id) => Number.isInteger(id)).slice(0, 50) : [],
+    notes: text(row.notes, 2000),
+  };
+}
+
+const STATES = new Set(('AK AL AR AZ CA CO CT DC DE FL GA HI IA ID IL IN KS KY LA MA MD ME MI MN MO MS MT NC ND NE NH NJ NM NV '
+  + 'NY OH OK OR PA PR RI SC SD TN TX UT VA VT WA WI WV WY').split(' '));
+
+/** The service location as it prints: the street, then "Cleburne, TX 76031, US". */
+export function locationRows(address: string): string {
+  const lines = address.split('\n').map((line) => line.trim()).filter(Boolean);
+  const last = (lines.pop() ?? '').replace(/[,\s]+(?:US|USA|United States)\.?$/i, '');
+  const place = /^(.*?)[,\s]+([A-Za-z]{2})[,\s]*(\d{5}(?:-\d{4})?)?$/.exec(last);
+  if (!place || !STATES.has(place[2].toUpperCase()) || !(place[3] || last.includes(','))) return address;
+  let city = place[1];
+  const comma = city.lastIndexOf(',');
+  if (!lines.length && comma > 0) { // all of it on one line
+    lines.push(city.slice(0, comma).trim());
+    city = city.slice(comma + 1).trim();
+  }
+  return [lines.join(', '), `${city}, ${[place[2].toUpperCase(), place[3]].filter(Boolean).join(' ')}, US`].filter(Boolean).join('\n');
 }
 
 // Totals --------------------------------------------------------------------
@@ -256,7 +318,7 @@ const divide = (value: bigint, by: bigint) => (value * 2n + by) / (by * 2n);
 const sum = (values: bigint[]) => values.reduce((total, value) => total + value, 0n);
 
 /** Each part's breakdown, then + and - options, then tax on what is left. */
-export function calculate(quote: Quote): Totals {
+export function calculate(quote: Job): Totals {
   const places = decimalsFor(quote.currency);
   const scale = 10n ** BigInt(PLACES);
   const percent = (of: bigint, rate: string) => divide(of * toUnits(rate, PLACES), 100n * scale);
@@ -290,7 +352,7 @@ export function calculate(quote: Quote): Totals {
  * Writes amounts as $240. If any amount has cents, they all show them.
  * Unit prices don't count, so 2 x $142.50 can still come to $285.
  */
-export function moneyWriter(quote: Quote, totals: Totals): (value: string) => string {
+export function moneyWriter(quote: Job, totals: Totals): (value: string) => string {
   const hasCents = (value: string) => /\.\d*[1-9]/.test(value);
   const amounts = [...totals.parts.flatMap((part) => part.lines), ...totals.options, totals.tax, totals.total];
   const usual = decimalsFor(quote.currency);
@@ -306,7 +368,7 @@ export function moneyWriter(quote: Quote, totals: Totals): (value: string) => st
 }
 
 /** What still has to be filled in before a PDF can be made, or null. */
-export function missingForPdf(quote: Quote, client: Client | null, company: Company): string | null {
+export function missingForPdf(quote: Job, client: Client | null, company: Company): string | null {
   if (!company.name) return 'Add your company name under Company details first.';
   if (!quote.work_order) return 'Add the work order number.';
   if (!client) return 'Choose a client.';
@@ -324,6 +386,19 @@ export function missingForPdf(quote: Quote, client: Client | null, company: Comp
   }
   const unnamed = quote.options.findIndex((option) => !option.label);
   return unnamed >= 0 ? `Option ${unnamed + 1} needs a name.` : null;
+}
+
+/** The same for an invoice, which also needs its number. */
+export function missingForInvoice(invoice: Invoice, client: Client | null, company: Company): string | null {
+  return invoice.number ? missingForPdf(invoice, client, company) : 'Add the invoice number.';
+}
+
+/** The number after the highest one used: ("TH", 78, ["INV-TH-079"]) gives "INV-TH-080". */
+export function nextNumber(code: string, last: number, used: string[]): string {
+  const start = `INV-${code}-`;
+  const taken = used.filter((number) => number.startsWith(start) && /^\d{1,7}$/.test(number.slice(start.length)))
+    .map((number) => Number(number.slice(start.length)));
+  return start + String(Math.max(last, ...taken) + 1).padStart(3, '0');
 }
 
 /** Reads { ids: [3, 8] }, the rows a person ticked. */

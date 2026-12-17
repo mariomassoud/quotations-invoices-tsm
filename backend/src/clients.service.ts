@@ -12,6 +12,7 @@ export class ClientsService {
   list(): Promise<Client[]> {
     return this.db.query<Client>(
       `SELECT c.*, (SELECT count(*)::int FROM quotes q WHERE q.client_id = c.id) AS quotes,
+         (SELECT count(*)::int FROM invoices i WHERE i.client_id = c.id) AS invoices,
          (SELECT count(*)::int FROM store_clients l WHERE l.client_id = c.id) AS stores
        FROM clients c ORDER BY lower(c.name), c.id`,
     );
@@ -30,8 +31,9 @@ export class ClientsService {
       other.id === alias?.client_id || nameKey(other.name) === nameKey(c.name));
     if (same) fail(`You already have this client: ${same.name}.`);
     const [client] = await this.db.query<Client>(
-      'INSERT INTO clients (name, contact, address, email, phone) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [c.name, c.contact, c.address, c.email, c.phone],
+      `INSERT INTO clients (name, contact, address, email, phone, invoice_code, invoice_last)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [c.name, c.contact, c.address, c.email, c.phone, c.invoice_code, c.invoice_last],
     );
     return client;
   }
@@ -39,9 +41,10 @@ export class ClientsService {
   async update(id: number, body: unknown): Promise<Client> {
     const c = cleanClient(body);
     const [client] = await this.db.query<Client>(
-      `UPDATE clients SET name = $1, contact = $2, address = $3, email = $4, phone = $5
-       WHERE id = $6 RETURNING *`,
-      [c.name, c.contact, c.address, c.email, c.phone, id],
+      `UPDATE clients SET name = $1, contact = $2, address = $3, email = $4, phone = $5,
+         invoice_code = $6, invoice_last = $7
+       WHERE id = $8 RETURNING *`,
+      [c.name, c.contact, c.address, c.email, c.phone, c.invoice_code, c.invoice_last, id],
     );
     if (!client) throw new NotFoundException('That client no longer exists.');
     return client;
@@ -52,7 +55,7 @@ export class ClientsService {
       await this.db.query('DELETE FROM clients WHERE id = $1', [id]);
     } catch (error) {
       if ((error as { code?: string }).code !== STILL_IN_USE) throw error;
-      fail("This client has quotations, so it can't be deleted.");
+      fail("This client has quotations or invoices, so it can't be deleted.");
     }
   }
 
@@ -88,6 +91,7 @@ export class ClientsService {
     const [keep, other] = await this.pair(keepId, asRow(body).other);
     return this.db.transaction(async (query) => {
       await query('UPDATE quotes SET client_id = $1 WHERE client_id = $2', [keep.id, other.id]);
+      await query('UPDATE invoices SET client_id = $1 WHERE client_id = $2', [keep.id, other.id]);
       await query(
         `INSERT INTO store_clients (store_id, client_id)
          SELECT store_id, $1::int FROM store_clients WHERE client_id = $2 ON CONFLICT DO NOTHING`, [keep.id, other.id]);
@@ -98,10 +102,12 @@ export class ClientsService {
       await query('DELETE FROM clients WHERE id = $1', [other.id]);
       await query('INSERT INTO client_aliases (client_id, source_id, name_key) VALUES ($1, $2, $3)',
         [keep.id, source, nameKey(other.name)]);
+      const code = keep.invoice_code ? keep : other;
       const [merged] = await query<Client>(
-        `UPDATE clients SET contact = $1, address = $2, email = $3, phone = $4 WHERE id = $5 RETURNING *`,
+        `UPDATE clients SET contact = $1, address = $2, email = $3, phone = $4, invoice_code = $5, invoice_last = $6
+         WHERE id = $7 RETURNING *`,
         [keep.contact || other.contact, keep.address || other.address, keep.email || other.email,
-          keep.phone || other.phone, keep.id]);
+          keep.phone || other.phone, code.invoice_code, code.invoice_last, keep.id]);
       return merged;
     });
   }

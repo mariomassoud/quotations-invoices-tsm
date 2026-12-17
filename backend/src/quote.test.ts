@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { looksAlike, nameKey } from './names';
+import { buildInvoicePdf } from './invoice-pdf';
+import { buildInvoiceXlsx } from './invoice-xlsx';
 import { buildPdf } from './pdf';
-import { Client, Company, calculate, cleanQuote, missingForPdf, moneyWriter } from './quote';
+import { Client, Company, calculate, cleanInvoice, cleanQuote, locationRows, missingForInvoice, missingForPdf, moneyWriter, nextNumber } from './quote';
 import { phone } from './tsm';
 
 const lines = (...rows: [string, string, string][]) =>
@@ -29,10 +31,11 @@ const rtu = () => job({
   ],
 });
 
-const client: Client = { id: 1, name: 'Client', contact: '', address: '', email: '', phone: '' };
+const client: Client = { id: 1, name: 'Client', contact: '', address: '', email: '', phone: '', invoice_code: 'TH', invoice_last: 78 };
 const company: Company = {
   name: 'Company', address: '', phone: '', email: '', website: '', tax_id: '', color: '#1f5c4d',
   paper: 'letter', currency: 'USD', tax_name: 'Tax', tax_rate: '0',
+  invoice_phone: '', invoice_email: 'a@b.c', invoice_contact: 'Me',
 };
 
 test('toilet repair comes to $975', () => {
@@ -114,4 +117,37 @@ test('phone numbers from the other system read the American way', () => {
   assert.equal(phone('(402) 555-0132'), '(402) 555-0132');
   assert.equal(phone('+442071234567'), '+442071234567');
   assert.equal(phone(null), '');
+});
+
+test('invoice numbers continue from the highest one, for each client code', () => {
+  assert.equal(nextNumber('TH', 78, []), 'INV-TH-079');
+  assert.equal(nextNumber('TH', 78, ['INV-TH-080', 'INV-TCG-200', 'INV-TH-99A', '']), 'INV-TH-081');
+  assert.equal(nextNumber('MM', 999, []), 'INV-MM-1000');
+});
+
+test('an invoice needs its number, and a discount comes off the total', async () => {
+  const invoice = (changes: object = {}) => cleanInvoice({
+    ...job(), number: 'inv-hm-009', options: [{ label: 'Discount', sign: '-', kind: 'amount', value: '27.50' }], ...changes,
+  });
+  assert.equal(invoice().number, 'INV-HM-009');
+  assert.equal(calculate(invoice()).total, '947.50');
+  assert.equal(missingForInvoice(invoice(), client, company), null);
+  assert.equal(missingForInvoice(invoice({ number: '' }), client, company), 'Add the invoice number.');
+  assert.throws(() => invoice({ number: 'INV/1"' }));
+  const long = { title: 'More', findings: 'Line\n'.repeat(200), note: 'x'.repeat(900), scope: 'word '.repeat(900),
+    items: Array(90).fill({ description: 'Long name '.repeat(12), price: '1' }) };
+  assert.equal(invoice({ options: [{ label: 'Discount', sign: '-', kind: 'amount', value: '' }] }).options.length, 0);
+  const pdf = await buildInvoicePdf(invoice({ parts: [long, long], tax_rate: '8.25', notes: 'Note\n'.repeat(120) }), client, company, null);
+  assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
+  const excel = buildInvoiceXlsx(invoice({ parts: [long, long], tax_rate: '8.25', notes: '<b>\u0001&' }), client, company, null);
+  assert.equal(excel.subarray(0, 2).toString(), 'PK');
+});
+
+test('the service location prints as street, then city, state, ZIP and US', () => {
+  const wanted = '1614 West Henderson Street\nCleburne, TX 76031, US';
+  for (const typed of ['1614 West Henderson Street\nCleburne, TX 76031', '1614 West Henderson Street, Cleburne, TX 76031, US',
+    '1614 West Henderson Street\nCleburne TX 76031 USA']) assert.equal(locationRows(typed), wanted, typed);
+  assert.equal(locationRows('12 Main St\nSuite 4\nEl Paso, TX 79912'), '12 Main St, Suite 4\nEl Paso, TX 79912, US');
+  assert.equal(locationRows('9415 Wallisville Road\nHouston, TX'), '9415 Wallisville Road\nHouston, TX, US');
+  assert.equal(locationRows('123 Test St\nTestville'), '123 Test St\nTestville');
 });

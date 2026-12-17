@@ -91,7 +91,7 @@ export default function CompanyPage() {
         <button type="submit" className="primary"><Icon name="save" />Save company details</button>
       </PageHeader>
       <div className="cards">
-        <Section title="Logo" hint="Top left of every quotation. It saves as soon as you choose it.">
+        <Section title="Logo" hint="Top left of every quotation and top right of every invoice. It saves as soon as you choose it.">
           <div className="logo">
             <div className="logo-box">{logo ? <img src={logo} alt="Your current logo" /> : 'No logo yet'}</div>
             <label className="button file"><Icon name="upload" />{logo ? 'Change logo' : 'Choose a logo'}
@@ -117,7 +117,15 @@ export default function CompanyPage() {
           </div>
         </Section>
 
-        <Section title="New quotations" hint="They start with these. With a 0% rate there is no tax line.">
+        <Section title="On the invoice" hint="Company name and address are the same as on the quotation.">
+          <div className="grid">
+            <label>Phone<input {...field('invoice_phone')} maxLength={60} /></label>
+            <label>Email<input {...field('invoice_email')} type="email" maxLength={200} /></label>
+            <label className="wide">Contact for questions<input {...field('invoice_contact')} maxLength={200} /></label>
+          </div>
+        </Section>
+
+        <Section title="New quotations and invoices" hint="They start with these. With a 0% rate there is no tax line.">
           <div className="grid">
             <label>Tax name<input {...field('tax_name')} maxLength={40} /></label>
             <label>Tax rate %<input {...field('tax_rate')} inputMode="decimal" /></label>

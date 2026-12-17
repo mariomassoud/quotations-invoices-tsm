@@ -1,0 +1,193 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
+import { Badge } from '@/components/Badge';
+import { type Column, DataTable } from '@/components/DataTable';
+import { Icon } from '@/components/Icon';
+import { PageHeader } from '@/components/PageHeader';
+import { Skeleton } from '@/components/Skeleton';
+import { addUp, api, money, say, sayError, shortDate } from '@/lib/api';
+import { ask } from '@/lib/ask';
+import type { Client, InvoiceSummary } from '@/lib/types';
+
+const count = (n: number) => `${n} ${n === 1 ? 'invoice' : 'invoices'}`;
+
+/** "2026-12", this month or a number of months before it. */
+function month(before: number): string {
+  const day = new Date();
+  day.setDate(1);
+  day.setMonth(day.getMonth() - before);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}`;
+}
+
+// The cards above the list: each adds up some of the invoices, and shows only those when clicked
+const CARDS: { key: string; name: string; tone?: string; has: (i: InvoiceSummary) => boolean }[] = [
+  { key: '', name: 'All', has: () => true },
+  { key: 'month', name: 'This month', has: (i) => i.date.startsWith(month(0)) },
+  { key: 'last', name: 'Last month', has: (i) => i.date.startsWith(month(1)) },
+  { key: 'incomplete', name: 'Incomplete', tone: 'error', has: (i) => Boolean(i.missing) },
+];
+
+// Kept while the app is open, so going back shows the list straight away, where you left it
+let last: { invoices: InvoiceSummary[]; clients: Client[] } | null = null;
+
+function InvoicesPage() {
+  const router = useRouter();
+  const clientId = useSearchParams().get('client') ?? ''; // in the address, so Back keeps the filter
+  const [invoices, setInvoices] = useState<InvoiceSummary[] | null>(() => last?.invoices ?? null);
+  const [clients, setClients] = useState<Client[]>(() => last?.clients ?? []);
+  const [search, setSearch] = useState('');
+  const [card, setCard] = useState('');
+  const [ticked, setTicked] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    Promise.all([api<InvoiceSummary[]>('/invoices'), api<Client[]>('/clients')])
+      .then(([allInvoices, allClients]) => {
+        last = { invoices: allInvoices, clients: allClients };
+        setInvoices(allInvoices);
+        setClients(allClients);
+      })
+      .catch(sayError);
+  }, []);
+
+  if (!invoices) return <><PageHeader title="Invoices" /><Skeleton /></>;
+  if (!invoices.length) {
+    return (
+      <>
+        <PageHeader title="Invoices" />
+        <section className="card start">
+          <h2>No invoices yet</h2>
+          <p className="hint">Make one from a <Link href="/">quotation</Link> with Create invoice, or start with a blank one.</p>
+          <Link href="/invoices/new" className="button primary"><Icon name="plus" />New invoice</Link>
+        </section>
+      </>
+    );
+  }
+
+  const client = clients.find((c) => String(c.id) === clientId);
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = invoices.filter((i) => {
+    const all = [i.number, i.work_order, i.client, i.store_name, i.store_address].join(' ').toLowerCase();
+    return (!clientId || String(i.client_id) === clientId) && words.every((word) => all.includes(word));
+  });
+  const found = matching.filter((CARDS.find((c) => c.key === card) ?? CARDS[0]).has);
+  const chosen = found.filter((i) => ticked.has(i.id)); // only what you can see gets deleted
+  const clear = () => {
+    setSearch('');
+    setCard('');
+    router.replace('/invoices', { scroll: false });
+  };
+  const tick = (ids: number[], on: boolean) => setTicked((old) => {
+    const next = new Set(old);
+    for (const id of ids) if (on) next.add(id); else next.delete(id);
+    return next;
+  });
+
+  const remove = async (list: InvoiceSummary[]) => {
+    const [one] = list;
+    const sure = await ask({
+      title: list.length > 1 ? `Delete ${count(list.length)}?` : `Delete ${one.number || 'this invoice'}?`,
+      text: list.length > 1
+        ? `They add up to ${addUp(list)}. This can't be undone.`
+        : `${[one.client, one.store_name, money(one.total, one.currency)].filter(Boolean).join(', ')}. This can't be undone.`,
+      action: 'Delete',
+      danger: true,
+    });
+    if (!sure) return;
+    try {
+      const ids = list.map((i) => i.id);
+      await api('/invoices/delete', 'POST', { ids });
+      const left = invoices.filter((i) => !ids.includes(i.id));
+      last = { invoices: left, clients };
+      setInvoices(left);
+      setTicked(new Set());
+      say(list.length > 1 ? `${count(list.length)} deleted.` : 'Invoice deleted.');
+    } catch (error) { sayError(error); }
+  };
+
+  const columns: Column<InvoiceSummary>[] = [
+    {
+      key: 'number', label: 'Invoice', sort: (i) => i.number, className: 'main order',
+      render: (i) => <Link href={`/invoices/${i.id}`}>{i.number || 'No number yet'}</Link>,
+    },
+    { key: 'order', label: 'Work order', sort: (i) => i.work_order, className: 'day', render: (i) => i.work_order || '--' },
+    {
+      key: 'client', label: 'Client / Store', sort: (i) => i.client,
+      render: (i) => (
+        <>
+          <span className="strong">{i.client || 'No client yet'}</span>
+          <small>{[i.store_name, i.store_address.replace(/\n/g, ', ')].filter(Boolean).join(', ') || 'No store yet'}</small>
+        </>
+      ),
+    },
+    { key: 'total', label: 'Amount', num: true, sort: (i) => Number(i.total), render: (i) => <b>{money(i.total, i.currency)}</b> },
+    { key: 'date', label: 'Date', sort: (i) => i.date, className: 'day', render: (i) => shortDate(i.date) || '--' },
+    {
+      key: 'files', label: 'Files', className: 'files',
+      render: (i) => (i.missing
+        ? <><Badge tone="error">Incomplete</Badge><small>{i.missing}</small></>
+        : (
+          <>
+            <a className="pdf" href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer"><Icon name="file" size={15} />PDF</a>
+            <a className="pdf" href={`/api/invoices/${i.id}/xlsx`} download><Icon name="table" size={15} />Excel</a>
+          </>
+        )),
+    },
+    {
+      key: 'actions', label: 'Actions', className: 'row-actions',
+      render: (i) => (
+        <>
+          <Link href={`/invoices/${i.id}`} className="tool edit" title="Edit" aria-label={`Edit ${i.number || 'invoice'}`}><Icon name="pencil" size={15} /></Link>
+          <button type="button" className="tool remove" title="Delete" aria-label={`Delete ${i.number || 'invoice'}`}
+            onClick={() => remove([i])}><Icon name="trash" size={15} /></button>
+        </>
+      ),
+    },
+  ];
+
+  return (
+    <div className="fill">
+      <PageHeader title={client ? `Invoices, ${client.name}` : 'Invoices'} count={matching.length}>
+        <Link href="/invoices/new" className="button primary"><Icon name="plus" />New invoice</Link>
+      </PageHeader>
+      <div className="kpis" role="group" aria-label="Show">
+        {CARDS.map(({ key, name, tone, has }) => {
+          const list = matching.filter(has);
+          return (
+            <button key={key} type="button" aria-pressed={card === key} className={list.length ? tone : undefined} onClick={() => setCard(key)}>
+              <span>{name}</span><strong>{list.length}</strong><small>{addUp(list) || '$0.00'}</small>
+            </button>
+          );
+        })}
+      </div>
+      {chosen.length > 0
+        ? (
+          <div className="toolbar chosen">
+            <strong>{count(chosen.length)} selected</strong><span>{addUp(chosen)}</span>
+            <button type="button" className="danger" onClick={() => remove(chosen)}><Icon name="trash" />Delete</button>
+            <button type="button" onClick={() => setTicked(new Set())}>Clear selection</button>
+          </div>
+        )
+        : (
+          <div className="toolbar">
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search invoices"
+              placeholder="Search by invoice, work order, client, store, address..." />
+            <select name="client" aria-label="Client" value={clientId}
+              onChange={(e) => router.replace(e.target.value ? `/invoices?client=${e.target.value}` : '/invoices', { scroll: false })}>
+              <option value="">All clients</option>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            {(clientId || card || search) && <button type="button" onClick={clear}>Clear filters</button>}
+          </div>
+        )}
+      <DataTable name="invoices" columns={columns} rows={found} filter={`${search} ${clientId} ${card}`}
+        empty="Nothing matches these filters." onOpen={(i) => router.push(`/invoices/${i.id}`)} ticked={ticked} onTick={tick} />
+    </div>
+  );
+}
+
+export default function Page() {
+  return <Suspense><InvoicesPage /></Suspense>;
+}

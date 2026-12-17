@@ -9,22 +9,10 @@ import { Icon } from '@/components/Icon';
 import { PageHeader } from '@/components/PageHeader';
 import { Skeleton } from '@/components/Skeleton';
 import { QuoteCopies } from '@/components/QuoteCopies';
-import { api, money, say, sayError, shortDate } from '@/lib/api';
+import { addUp, api, money, say, sayError, shortDate } from '@/lib/api';
 import { ask } from '@/lib/ask';
 import { quoteCopies } from '@/lib/copies';
 import type { Client, QuoteSummary } from '@/lib/types';
-
-/** Adds up totals, separately for each currency. */
-function addUp(quotes: QuoteSummary[]): string {
-  const sums = new Map<string, { units: number; places: number }>();
-  for (const { currency, total } of quotes) {
-    const places = total.split('.')[1]?.length ?? 0;
-    const units = (sums.get(currency)?.units ?? 0) + Math.round(Number(total) * 10 ** places);
-    sums.set(currency, { units, places });
-  }
-  return [...sums].map(([currency, { units, places }]) =>
-    money((units / 10 ** places).toFixed(places), currency)).join(' + ');
-}
 
 const count = (n: number) => `${n} ${n === 1 ? 'quotation' : 'quotations'}`;
 
@@ -124,7 +112,16 @@ function QuotesPage() {
       key: 'order', label: 'Work order', sort: (q) => q.work_order, className: 'main order',
       render: (q) => <><Link href={`/quotes/${q.id}`}>{q.work_order || 'No number yet'}</Link>{q.subject && <small>{q.subject}</small>}</>,
     },
-    { key: 'kind', label: 'Type', sort: (q) => q.kind, render: (q) => <KindBadge kind={q.kind} /> },
+    {
+      key: 'kind', label: 'Type', sort: (q) => q.kind, render: (q) => (
+        <>
+          <KindBadge kind={q.kind} />
+          {q.invoices.map((invoice) => (
+            <small key={invoice.id}><Link href={`/invoices/${invoice.id}`}>{invoice.number || 'Invoice'}</Link></small>
+          ))}
+        </>
+      ),
+    },
     {
       key: 'client', label: 'Client / Store', sort: (q) => q.client,
       render: (q) => (
@@ -155,6 +152,8 @@ function QuotesPage() {
       render: (q) => (
         <>
           <Link href={`/quotes/${q.id}`} className="tool edit" title="Edit" aria-label={`Edit ${q.work_order || 'quotation'}`}><Icon name="pencil" size={15} /></Link>
+          <Link href={`/invoices/new?quote=${q.id}`} className="tool edit" title="Create invoice"
+            aria-label={`Create invoice from ${q.work_order || 'quotation'}`}><Icon name="receipt" size={15} /></Link>
           <button type="button" className="tool remove" title="Delete" aria-label={`Delete ${q.work_order || 'quotation'}`}
             onClick={() => remove([q])}><Icon name="trash" size={15} /></button>
         </>

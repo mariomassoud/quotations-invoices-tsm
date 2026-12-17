@@ -1,5 +1,7 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Pool } from 'pg';
+import { INVOICE_CODES } from './invoice-codes';
+import { nameKey } from './names';
 
 export type Query = <T>(sql: string, values?: unknown[]) => Promise<T[]>;
 
@@ -36,6 +38,22 @@ const SCHEMA = `
   ALTER TABLE clients ADD COLUMN IF NOT EXISTS source_id text UNIQUE;
   -- source_name is the name last received from that system, to notice when it is renamed there
   ALTER TABLE clients ADD COLUMN IF NOT EXISTS source_name text;
+
+  -- invoice_code is null until it is first set. invoice_last is the last number used before this app.
+  ALTER TABLE clients ADD COLUMN IF NOT EXISTS invoice_code text;
+  ALTER TABLE clients ADD COLUMN IF NOT EXISTS invoice_last integer NOT NULL DEFAULT 0;
+
+  CREATE TABLE IF NOT EXISTS invoices (
+    id serial PRIMARY KEY,
+    client_id integer REFERENCES clients(id),
+    number text NOT NULL,
+    data jsonb NOT NULL,
+    total numeric(20, 4) NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS invoices_number ON invoices (number) WHERE number <> '';
+  CREATE INDEX IF NOT EXISTS invoices_client_id ON invoices (client_id);
 
   CREATE TABLE IF NOT EXISTS stores (
     id serial PRIMARY KEY,
@@ -87,9 +105,19 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     this.pool.on('error', (error) => console.error('Database connection lost:', error.message));
     try {
       await this.pool.query(SCHEMA);
+      await this.fillInvoiceCodes();
     } catch (error) {
       console.error('\nCould not set up the Postgres database. Is it running? Try: npm run db\n');
       throw error;
+    }
+  }
+
+  /** Gives clients the code and last number from the Excel invoices. Never changes one that was set before. */
+  private async fillInvoiceCodes() {
+    const clients = await this.query<{ id: number; name: string }>('SELECT id, name FROM clients WHERE invoice_code IS NULL');
+    for (const { id, name } of clients) {
+      const known = INVOICE_CODES.find(([client]) => nameKey(client) === nameKey(name));
+      if (known) await this.query('UPDATE clients SET invoice_code = $1, invoice_last = $2 WHERE id = $3', [known[1], known[2], id]);
     }
   }
 

@@ -27,6 +27,15 @@ const COLUMNS: Column<Client>[] = [
     key: 'quotes', label: 'Quotations', sort: (c) => c.quotes ?? 0,
     render: (c) => (c.quotes ? <Link href={`/?client=${c.id}`}>View {c.quotes}</Link> : '--'),
   },
+  {
+    key: 'invoices', label: 'Invoices', sort: (c) => c.invoices ?? 0,
+    render: (c) => (
+      <>
+        {c.invoices ? <Link href={`/invoices?client=${c.id}`}>View {c.invoices}</Link> : '--'}
+        {c.invoice_code && <small>INV-{c.invoice_code}</small>}
+      </>
+    ),
+  },
 ];
 
 export default function ClientsPage() {

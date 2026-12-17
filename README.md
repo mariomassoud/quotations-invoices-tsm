@@ -1,6 +1,6 @@
 # Quotation app
 
-Fill in a form for a work order, get an official quotation as a PDF.
+Fill in a form for a work order, get an official quotation or invoice as a PDF.
 
 - `frontend/`: Next.js, http://localhost:3100
 - `backend/`: NestJS API, http://127.0.0.1:4100/api
@@ -34,12 +34,19 @@ Create an empty database, copy `backend/.env.example` to `backend/.env`, fill in
 - **Required for a PDF:** your company name, work order number, date, client, store name and address, and at least one breakdown line. You can save without them.
 - **Quotation or INCREASE:** choose one at the top of the form. It is the title of the PDF and part of its file name.
 - **Find quotations** by client, type or search on the home page. On the Clients page, the last column opens one client's quotations.
+- **Invoices:** choose Create invoice on a quotation, or New invoice to start without one. An invoice is its own copy: changing the quotation afterwards doesn't change it. More quotations, such as an increase, can be added to the same invoice.
+- **Invoice numbers** fill in by themselves: `INV-`, the client's code, then one more than the highest number used. Set the code and the last number used outside the app with Edit client. A number can't be used twice.
+- **On the invoice:** the phone, email and contact line are under Company details. "Sales Taxes included" is printed unless you untick it or there is a tax rate.
 - **Delete quotations** with the bin on a row, or tick several and choose Delete. **Duplicates** (same work order, type, client, store and amounts) are pointed out above the list; you choose which to delete.
 - **In the form,** Ctrl+S saves, and Enter in Qty or Price goes to the next line.
 - **Client names follow the Total Site Management system.** When a client is renamed there, it changes here with the next update. A client you typed by hand with the same name is joined to it.
 - **Clients with different spellings:** capitals, spaces, punctuation and endings like LLC are ignored when matching. For similar names, the Clients page asks whether they are the same company and merges them if you say so.
 - **Stores** come from the Total Site Management system. Run `npm run connect`, type the sign-in and restart the app: the list then updates by itself while the app runs, every hour. Or import it by hand on the Stores page from a saved `stores?fetchAll=true` page. Stores are updated, never added twice, and never deleted.
 - **Paste a job:** paste the text of a job at the top of the form to fill in the findings, note, scope, breakdown and additionals. It warns you if the totals in the text don't match the lines.
+- **Paste box:** it also finds the work order number, invoice number, store name and address, and the client when the text shows who it is. A saved store's name or number is enough to fill in its address. A whole invoice copied from Excel works too.
+- **PDF or Excel:** Download Excel makes the same invoice as an .xlsx file. Its amounts and total are formulas. Changes made in that file don't come back to the app.
+- **Reset** empties an invoice to start it over. A saved invoice keeps its number and date, and only changes when you save it.
+- **Invoice sheet:** an invoice opens as the page that prints, and every cell can be typed in. Paste rows from Excel, move with Enter and the arrow keys, and type sums such as `=2*120` in Qty or Unit price. Form shows the same invoice field by field.
 - **Parts:** a job can have as many parts as you need, such as Incurred, Additional and Additional 2, each with its own total.
 - **Breakdown:** leave Qty empty for a flat amount, or fill it in for `2 x $120`.
 - **Totals** are worked out in this order: breakdowns, then + and − options, then tax.
@@ -52,8 +59,12 @@ Create an empty database, copy `backend/.env.example` to `backend/.env`, fill in
 |---|---|
 | `backend/src/quote.ts` | Checks the forms and works out totals |
 | `backend/src/pdf.ts` | The PDF layout |
+| `backend/src/invoice-pdf.ts` | The invoice layout |
+| `backend/src/invoice-xlsx.ts` | The same layout as an Excel file |
+| `frontend/components/InvoiceSheet.tsx` | The invoice sheet |
+| `frontend/lib/parseDetails.ts` | Finds numbers, client and store in pasted text |
 | `backend/src/database.service.ts` | Connects to Postgres and creates the tables |
-| `frontend/components/QuoteForm.tsx` | The quotation form |
+| `frontend/components/QuoteForm.tsx` | The form for quotations and invoices |
 | `frontend/app/globals.css` | Colors and layout of the screens, with the same values as the Total Site Management system, light and dark |
 | `frontend/components/Nav.tsx` | The top bar and menu |
 | `frontend/components/DataTable.tsx` | The lists: sorting, pages and scrolling |

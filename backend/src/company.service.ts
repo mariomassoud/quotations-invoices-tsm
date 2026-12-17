@@ -6,6 +6,8 @@ import { Company, asRow, cleanCompany, fail } from './quote';
 const DEFAULTS: Company = {
   name: '', address: '', phone: '', email: '', website: '', tax_id: '',
   color: '#1f5c4d', paper: 'letter', currency: 'USD', tax_name: 'Sales tax', tax_rate: '0',
+  invoice_phone: '(281) 301-5620', invoice_email: 'accounting@totalsitemanagement.com',
+  invoice_contact: 'Mario at (281) 301-5208 or mario@totalsitemanagement.com',
 };
 const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 

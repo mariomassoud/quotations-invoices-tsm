@@ -9,6 +9,7 @@ import type { Company } from '@/lib/types';
 
 const SECTIONS: { name: string; links: [string, string, IconName][] }[] = [
   { name: 'Quotations', links: [['/', 'All quotations', 'file'], ['/quotes/new', 'New quotation', 'filePlus']] },
+  { name: 'Invoices', links: [['/invoices', 'All invoices', 'receipt'], ['/invoices/new', 'New invoice', 'filePlus']] },
   { name: 'Datasets', links: [['/clients', 'Clients', 'users'], ['/stores', 'Stores', 'store']] },
   { name: 'Admin', links: [['/company', 'Company details', 'building']] },
 ];
@@ -47,7 +48,7 @@ export function Shell({ children }: { children: ReactNode }) {
     lastPath.current = path;
     page.current?.scrollTo(0, 0);
     // Saving a new quotation only changes its address, so the page stays still then
-    if (from === path || from === '/quotes/new') return;
+    if (from === path || from === '/quotes/new' || from === '/invoices/new') return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     page.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
   }, [path]);
@@ -61,7 +62,10 @@ export function Shell({ children }: { children: ReactNode }) {
     unsaved.now = false;
     router.push(href);
   };
-  const current = (href: string) => path === href || (href === '/' && path.startsWith('/quotes/') && path !== '/quotes/new');
+  const current = (href: string) => path === href || (!path.endsWith('/new')
+    && ((href === '/' && path.startsWith('/quotes/')) || (href === '/invoices' && path.startsWith('/invoices/'))));
+  const list: [string, string] | null = path.startsWith('/quotes/') ? ['/', 'Quotations']
+    : path.startsWith('/invoices/') ? ['/invoices', 'Invoices'] : null;
 
   return (
     <div className="shell">
@@ -71,11 +75,11 @@ export function Shell({ children }: { children: ReactNode }) {
         <Link href="/" className="brand" onClick={(e) => go(e, '/')}>
           {company && <b>{initials(company)}</b>}<span>{company || 'Quotations'}</span>
         </Link>
-        {path.startsWith('/quotes/') && (
+        {list && (
           <nav className="crumbs" aria-label="Breadcrumb">
-            <Link href="/" onClick={(e) => go(e, '/')}>Quotations</Link>
+            <Link href={list[0]} onClick={(e) => go(e, list[0])}>{list[1]}</Link>
             <Icon name="right" size={14} />
-            <span>{path === '/quotes/new' ? 'New' : 'Edit'}</span>
+            <span>{path.endsWith('/new') ? 'New' : 'Edit'}</span>
           </nav>
         )}
         <div className="topbar-end">

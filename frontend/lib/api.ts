@@ -53,6 +53,12 @@ export const okToLeave = async () => !unsaved.now || ask({
   title: 'Leave without saving?', text: 'Your changes to this page will be lost.', action: 'Leave', danger: true,
 });
 
+/** Today on this computer, such as "2026-12-16". */
+export function today(): string {
+  const day = new Date();
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+}
+
 /** "2026-12-16" becomes "12/16/2026", as in the Total Site Management system. */
 export function shortDate(value: string): string {
   if (!value) return '';
@@ -62,6 +68,18 @@ export function shortDate(value: string): string {
 }
 
 const SYMBOLS: Record<string, string> = { USD: '$', EUR: '€', GBP: '£' };
+
+/** Adds up totals, separately for each currency. */
+export function addUp(rows: { currency: string; total: string }[]): string {
+  const sums = new Map<string, { units: number; places: number }>();
+  for (const { currency, total } of rows) {
+    const places = total.split('.')[1]?.length ?? 0;
+    const units = (sums.get(currency)?.units ?? 0) + Math.round(Number(total) * 10 ** places);
+    sums.set(currency, { units, places });
+  }
+  return [...sums].map(([currency, { units, places }]) =>
+    money((units / 10 ** places).toFixed(places), currency)).join(' + ');
+}
 
 export function money(value: string, currency: string): string {
   const [whole, decimals] = value.replace('-', '').split('.');

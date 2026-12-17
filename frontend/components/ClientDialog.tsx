@@ -9,7 +9,7 @@ import { ask } from '@/lib/ask';
 import { mergeClients } from '@/lib/mergeClients';
 import type { Client, ClientDetails } from '@/lib/types';
 
-const EMPTY: ClientDetails = { name: '', address: '', contact: '', email: '', phone: '' };
+const EMPTY: ClientDetails = { name: '', address: '', contact: '', email: '', phone: '', invoice_code: '', invoice_last: 0 };
 
 interface Props {
   client: Client | null; // null adds a new client
@@ -20,7 +20,7 @@ interface Props {
 }
 
 export function ClientDialog({ client, others = [], onSaved, onDeleted, onClose }: Props) {
-  const [form, setForm] = useState<ClientDetails>(client ?? EMPTY);
+  const [form, setForm] = useState<ClientDetails>({ ...EMPTY, ...client });
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [same, setSame] = useState('');
@@ -69,13 +69,13 @@ export function ClientDialog({ client, others = [], onSaved, onDeleted, onClose 
 
   const field = (name: keyof ClientDetails) => ({
     name,
-    value: form[name],
+    value: form[name] ?? '',
     onChange: (e: { target: { value: string } }) => setForm({ ...form, [name]: e.target.value }),
   });
 
   return (
     <Dialog title={client ? `Edit ${client.name}` : 'New client'} onClose={onClose}
-      subtitle="Update the details used on quotations.">
+      subtitle="Update the details used on quotations and invoices.">
       {(leave) => (
       <form onSubmit={save} autoComplete="off" noValidate>
         <div className="grid">
@@ -84,6 +84,8 @@ export function ClientDialog({ client, others = [], onSaved, onDeleted, onClose 
           <label className="wide">Contact person<input {...field('contact')} maxLength={200} /></label>
           <label>Email<input {...field('email')} type="email" maxLength={200} /></label>
           <label>Phone<input {...field('phone')} maxLength={60} /></label>
+          <label>Invoice code<input {...field('invoice_code')} maxLength={12} placeholder="TH for INV-TH-001" /></label>
+          <label>Last number used outside this app<input {...field('invoice_last')} inputMode="numeric" maxLength={7} /></label>
         </div>
         {client && others.length > 1 && (
           <div className="pick same">

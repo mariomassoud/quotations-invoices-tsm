@@ -9,11 +9,12 @@ const MARGIN = 51;
 const TOP = 46;
 const BOTTOM = 60;
 
-interface Style {
+export interface Style {
   bold?: boolean;
   size?: number;
   leading?: number;
   color?: RGB;
+  face?: PDFFont; // used instead of the sheet's own fonts
 }
 
 interface AmountRow {
@@ -39,7 +40,7 @@ function tidy(text: string): string {
 }
 
 /** Keeps track of where we are on the page and starts new pages as needed. */
-class Sheet {
+export class Sheet {
   page!: PDFPage;
   y = 0;
 
@@ -69,7 +70,7 @@ class Sheet {
   }
 
   font(style: Style) {
-    return style.bold ? this.strong : this.regular;
+    return style.face ?? (style.bold ? this.strong : this.regular);
   }
 
   measure(text: string, style: Style) {

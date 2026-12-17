@@ -21,11 +21,10 @@ export interface Option {
 
 export type Kind = 'quotation' | 'increase';
 
-export interface Quote {
-  kind: Kind;
+/** What quotations and invoices have in common. */
+export interface Job {
   work_order: string;
   date: string;
-  subject: string;
   store_name: string;
   store_address: string;
   currency: string;
@@ -33,6 +32,40 @@ export interface Quote {
   tax_rate: string;
   parts: Part[];
   options: Option[];
+}
+
+export interface Quote extends Job {
+  kind: Kind;
+  subject: string;
+}
+
+export interface Invoice extends Job {
+  number: string;
+  service_date: string;
+  tax_included: boolean;
+  quote_ids: number[]; // the quotations it was made from
+  notes: string;
+}
+
+export interface SavedInvoice {
+  id: number;
+  client_id: number | null;
+  data: Invoice;
+  missing: string | null;
+}
+
+export interface InvoiceSummary {
+  id: number;
+  client_id: number | null;
+  client: string;
+  number: string;
+  work_order: string;
+  date: string;
+  store_name: string;
+  store_address: string;
+  currency: string;
+  total: string;
+  missing: string | null;
 }
 
 export interface SavedQuote {
@@ -58,6 +91,7 @@ export interface QuoteSummary {
   parts: { title: string; total: string }[];
   lines: string[];
   missing: string | null;
+  invoices: { id: number; number: string }[]; // made from this quotation
 }
 
 export interface Totals {
@@ -74,11 +108,14 @@ export interface ClientDetails {
   address: string;
   email: string;
   phone: string;
+  invoice_code: string | null; // "TH" in INV-TH-078
+  invoice_last: number | string; // text while it is being typed
 }
 
 export interface Client extends ClientDetails {
   id: number;
-  quotes?: number; // how many quotations and stores they have, in the list of clients
+  quotes?: number; // how many quotations, invoices and stores they have, in the list of clients
+  invoices?: number;
   stores?: number;
   source_id?: string | null; // set when the client came from the other system
 }
@@ -98,6 +135,9 @@ export interface Store extends StoreDetails {
 }
 
 export interface Company {
+  invoice_phone: string;
+  invoice_email: string;
+  invoice_contact: string;
   name: string;
   address: string;
   phone: string;
