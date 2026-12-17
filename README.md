@@ -63,6 +63,8 @@ Create an empty database, copy `backend/.env.example` to `backend/.env`, fill in
 | `backend/src/invoice-xlsx.ts` | The same layout as an Excel file |
 | `frontend/components/InvoiceSheet.tsx` | The invoice sheet |
 | `frontend/lib/parseDetails.ts` | Finds numbers, client and store in pasted text |
+| `backend/src/auth.service.ts` | Sign-in, and locking everything behind it |
+| `live.sh`, `docker-compose.live.yml`, `Caddyfile` | Running it on a server |
 | `backend/src/database.service.ts` | Connects to Postgres and creates the tables |
 | `frontend/components/QuoteForm.tsx` | The form for quotations and invoices |
 | `frontend/app/globals.css` | Colors and layout of the screens, with the same values as the Total Site Management system, light and dark |
@@ -71,6 +73,41 @@ Create an empty database, copy `backend/.env.example` to `backend/.env`, fill in
 
 Check the totals and the PDF with `npm test`.
 
-## Before it goes online
+## Sign-in
 
-There is no login yet, so both parts only accept connections from your own computer. Don't put it on a public server until login and HTTPS are added.
+On your own computer the app is open until you add the first person. Then everyone has to sign in. With the app set up, run `npm run user` and type an email, a name and a password. Run it again to add someone, give a new password or remove someone. Online it always needs a sign-in.
+
+## Put it online
+
+Everything runs on one Linux server: the app, its database, HTTPS and a daily backup. The steps use Amazon Lightsail and the address quotes.totalsitemanagement.com.
+
+1. **Server.** In Lightsail create an instance: Virginia, Linux, OS only, Ubuntu 24.04, 4 GB memory. Under Networking attach a static IP, and in the firewall add HTTPS (port 443). Turn on automatic snapshots.
+2. **Address.** In Squarespace open Domains, the domain, DNS, and add a record: type A, host `quotes`, data the static IP. Leave the other records alone.
+3. **Install.** In the server's browser terminal:
+
+   ```
+   curl -fsSL https://get.docker.com | sudo sh
+   ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+   cat ~/.ssh/id_ed25519.pub
+   ```
+
+   Copy the line it shows. On GitHub open the repository, Settings, Deploy keys, Add deploy key, paste it, and leave write access off. Then:
+
+   ```
+   git clone git@github.com:mariomassoud/quotations-invoices-tsm.git app
+   cd app
+   bash live.sh setup
+   ```
+
+4. **Move the data.** On your computer, make a backup and send it to the server (the key file comes from Lightsail, Account, SSH keys):
+
+   ```
+   docker compose exec db pg_dump -U quotations -Fc -f /tmp/backup.dump quotations
+   docker compose cp db:/tmp/backup.dump quotations-backup.dump
+   scp -i KEY.pem quotations-backup.dump ubuntu@STATIC-IP:
+   ```
+
+   On the server: `bash live.sh restore ~/quotations-backup.dump`
+5. **People.** On the server: `bash live.sh user`
+
+Later, to bring new changes online: `git push` on your computer, then `bash live.sh update` on the server. `bash live.sh` lists the other commands. Daily copies of the database are in the `backups` folder on the server; keep a copy somewhere else too.

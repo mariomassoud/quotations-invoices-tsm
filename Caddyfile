@@ -1,0 +1,16 @@
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		X-Robots-Tag noindex
+	}
+	handle /api/* {
+		reverse_proxy back:4100
+	}
+	handle {
+		reverse_proxy front:3100
+	}
+}

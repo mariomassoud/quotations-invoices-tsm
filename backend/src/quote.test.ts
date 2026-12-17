@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { looksAlike, nameKey } from './names';
 import { buildInvoicePdf } from './invoice-pdf';
 import { buildInvoiceXlsx } from './invoice-xlsx';
+import { checkPassword, hashPassword, passwordProblem } from './passwords';
 import { buildPdf } from './pdf';
 import { Client, Company, calculate, cleanInvoice, cleanQuote, locationRows, missingForInvoice, missingForPdf, moneyWriter, nextNumber } from './quote';
 import { phone } from './tsm';
@@ -150,4 +151,14 @@ test('the service location prints as street, then city, state, ZIP and US', () =
   assert.equal(locationRows('12 Main St\nSuite 4\nEl Paso, TX 79912'), '12 Main St, Suite 4\nEl Paso, TX 79912, US');
   assert.equal(locationRows('9415 Wallisville Road\nHouston, TX'), '9415 Wallisville Road\nHouston, TX, US');
   assert.equal(locationRows('123 Test St\nTestville'), '123 Test St\nTestville');
+});
+
+test('passwords are checked against their hash', async () => {
+  const saved = await hashPassword('correct horse battery');
+  assert.ok(!saved.includes('correct'));
+  assert.notEqual(saved, await hashPassword('correct horse battery'));
+  assert.equal(await checkPassword('correct horse battery', saved), true);
+  assert.equal(await checkPassword('Correct horse battery', saved), false);
+  assert.equal(await checkPassword('', null), false);
+  assert.ok(passwordProblem('short') && !passwordProblem('long enough password'));
 });

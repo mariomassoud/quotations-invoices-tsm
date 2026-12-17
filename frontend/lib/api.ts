@@ -2,6 +2,11 @@ import { ask } from './ask';
 
 const OFFLINE = "Can't reach the back end. It may still be starting. Wait a moment and try again.";
 
+function signInAgain() {
+  const { pathname, search } = window.location;
+  if (pathname !== '/login') window.location.assign(`/login?next=${encodeURIComponent(pathname + search)}`);
+}
+
 async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
   let reply: Response;
   try {
@@ -16,6 +21,14 @@ async function send<T>(path: string, method: string, body?: unknown): Promise<T>
   if (reply.status === 204) return undefined as T;
   const answer = await reply.json().catch(() => null);
   if (reply.ok) return answer as T;
+  if (reply.status === 401) {
+    // Only leaves the page while loading something. During a save, what was typed stays on the screen.
+    if (method === 'GET') {
+      signInAgain();
+      return new Promise<T>(() => undefined); // the sign-in page is on its way
+    }
+    throw new Error('You are signed out. Open this app in a new tab, sign in, then try again here.');
+  }
   if (!answer) throw new Error(OFFLINE);
   throw new Error(reply.status < 500 && typeof answer.message === 'string'
     ? answer.message

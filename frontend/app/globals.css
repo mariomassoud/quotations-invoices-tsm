@@ -317,6 +317,29 @@ label.check input { flex: none; width: 16px; height: 16px; margin: 0; }
 .s-contact { margin-top: 16px; text-align: center; }
 .s-contact b { display: block; }
 
+/* Sign in, dark like the Total Site Management system */
+.waiting { padding: 40vh 0 0; color: var(--muted); text-align: center; animation: appear .3s .6s both; }
+.login { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; min-height: 100vh; padding: 24px 16px; overflow: auto; color-scheme: dark; color: #e8ebf4; background: radial-gradient(520px 480px at 20% 40%, #28407fcc, #1c2a5280 45%, transparent 75%), radial-gradient(420px 360px at 84% 14%, #17224a99, transparent 75%), linear-gradient(160deg, #0d131f, #0c1020 45%, #0b0e14); }
+.login-logo { text-align: center; font-family: "Times New Roman", Times, serif; }
+.login-logo b { display: block; font-size: 56px; line-height: 1; letter-spacing: .02em; }
+.login-logo span { font-size: 11px; }
+.login form { width: min(512px, 100%); padding: 28px; border: 1px solid #2a3040; border-radius: 4px; background: #151921f2; box-shadow: 0 24px 60px rgb(0 0 0 / .35); }
+.login h1 { margin: 8px 0 6px; font-size: 24px; line-height: 1.3; font-weight: 600; }
+.login form > p { margin: 0; color: #b3bacb; }
+.login .welcome { color: #7d8598; font-size: 12px; letter-spacing: .25em; text-transform: uppercase; }
+.login label { margin-top: 18px; color: #c5cbda; }
+.login h1 ~ label:first-of-type { margin-top: 24px; }
+.login input { margin-top: 6px; border-color: #2d3447; background: #1f2436; color: #e8ebf4; }
+.login input:hover { border-color: #3d4660; }
+.login input::placeholder { color: #747c92; }
+.password { position: relative; display: block; }
+.password input { width: 100%; padding-right: 44px; }
+.password button { position: absolute; right: 4px; bottom: 4px; width: 34px; height: 32px; padding: 0; border: 0; background: none; color: #8a92a6; }
+.password button:hover { background: #2a3148; color: #e8ebf4; }
+.login .problem { margin-top: 14px; color: #ff9c94; }
+.login button[type=submit] { justify-content: center; width: 100%; height: 40px; margin-top: 18px; }
+.login .help { margin-top: 22px; color: #8a92a6; font-size: 12px; }
+
 /* Store search */
 .store-search { position: relative; }
 .store-buttons { display: flex; gap: 8px; }

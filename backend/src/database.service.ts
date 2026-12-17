@@ -55,6 +55,19 @@ const SCHEMA = `
   CREATE UNIQUE INDEX IF NOT EXISTS invoices_number ON invoices (number) WHERE number <> '';
   CREATE INDEX IF NOT EXISTS invoices_client_id ON invoices (client_id);
 
+  CREATE TABLE IF NOT EXISTS users (
+    id serial PRIMARY KEY,
+    email text NOT NULL UNIQUE,
+    name text NOT NULL,
+    password text NOT NULL
+  );
+  -- token is a hash, so a copy of the database can't be used to sign in
+  CREATE TABLE IF NOT EXISTS sessions (
+    token text PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS stores (
     id serial PRIMARY KEY,
     source_id text UNIQUE,

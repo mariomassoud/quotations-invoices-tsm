@@ -1,0 +1,81 @@
+# The app on a server: database, back end, front end, HTTPS and daily backups.
+# Use live.sh instead of running this file by hand. The settings come from .env next to it.
+name: quotations-live
+
+x-always: &always
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  db:
+    <<: *always
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: quotations
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run bash live.sh setup first}
+      POSTGRES_DB: quotations
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quotations -d quotations -h 127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  back:
+    <<: *always
+    build: ./backend
+    environment:
+      HOST: 0.0.0.0
+      DATABASE_URL: postgres://quotations:${DB_PASSWORD}@db:5432/quotations
+      TSM_API_URL: ${TSM_API_URL:-}
+      TSM_EMAIL: ${TSM_EMAIL:-}
+      TSM_PASSWORD: ${TSM_PASSWORD:-}
+      TSM_SYNC_MINUTES: ${TSM_SYNC_MINUTES:-60}
+    depends_on:
+      db: { condition: service_healthy }
+
+  front:
+    <<: *always
+    build: ./frontend
+
+  # The only part the internet can reach. It gets and renews the HTTPS certificate by itself.
+  web:
+    <<: *always
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?Run bash live.sh setup first}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on: [back, front]
+
+  # Once a day a copy of the database goes to the backups folder. Copies older than 30 days are removed.
+  backup:
+    <<: *always
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./backups:/backups
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          name=/backups/quotations-$$(date +%F).dump
+          if pg_dump -h db -U quotations -Fc -f $$name.part quotations; then
+            mv $$name.part $$name
+            find /backups -name 'quotations-*.dump' -mtime +30 -delete
+            sleep 86400
+          else
+            sleep 300
+          fi
+        done
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  data:
+  certificates:

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from '@/components/Icon';
-import { api, okToLeave, unsaved } from '@/lib/api';
+import { api, okToLeave, sayError, unsaved } from '@/lib/api';
 import type { Company } from '@/lib/types';
 
 const SECTIONS: { name: string; links: [string, string, IconName][] }[] = [
@@ -31,6 +31,23 @@ const initials = (name: string) => name.split(/\s+/).map((word) => word[0] ?? ''
 
 /** The top bar, the menu and the page, laid out like the Total Site Management system. */
 export function Shell({ children }: { children: ReactNode }) {
+  return usePathname() === '/login' ? children : <SignedIn>{children}</SignedIn>;
+}
+
+interface Me {
+  open: boolean; // nobody has to sign in yet
+  name: string;
+  email: string;
+}
+
+/** Shows nothing until it's clear who is signed in. If nobody is, api() opens the sign-in page. */
+function SignedIn({ children }: { children: ReactNode }) {
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => { api<Me>('/auth/me').then(setMe).catch(sayError); }, []);
+  return me ? <Frame me={me}>{children}</Frame> : <p className="waiting" role="status">Loading…</p>;
+}
+
+function Frame({ me, children }: { me: Me; children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const page = useRef<HTMLElement>(null);
@@ -62,6 +79,14 @@ export function Shell({ children }: { children: ReactNode }) {
     unsaved.now = false;
     router.push(href);
   };
+  const signOut = async () => {
+    if (!await okToLeave()) return;
+    try {
+      await api('/auth/logout', 'POST');
+      unsaved.now = false;
+      window.location.assign('/login');
+    } catch (error) { sayError(error); }
+  };
   const current = (href: string) => path === href || (!path.endsWith('/new')
     && ((href === '/' && path.startsWith('/quotes/')) || (href === '/invoices' && path.startsWith('/invoices/'))));
   const list: [string, string] | null = path.startsWith('/quotes/') ? ['/', 'Quotations']
@@ -90,6 +115,11 @@ export function Shell({ children }: { children: ReactNode }) {
             <Icon name="settings" size={18} />
           </Link>
           <a className="system" href={SYSTEM} target="_blank" rel="noreferrer">Open system<Icon name="external" size={14} /></a>
+          {!me.open && (
+            <button type="button" className="tool" title={`Sign out ${me.name || me.email}`} aria-label="Sign out" onClick={signOut}>
+              <Icon name="signOut" size={18} />
+            </button>
+          )}
         </div>
       </header>
       <button type="button" className="menu-shade" aria-label="Close the menu" onClick={toggleMenu} />

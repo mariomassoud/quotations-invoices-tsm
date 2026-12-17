@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
 import { ClientsController } from './clients.controller';
 import { ClientsService } from './clients.service';
 import { CompanyController } from './company.controller';
@@ -13,8 +15,9 @@ import { StoresService } from './stores.service';
 import { SyncService } from './sync.service';
 
 @Module({
-  controllers: [CompanyController, ClientsController, StoresController, QuotesController, InvoicesController],
-  providers: [DatabaseService, CompanyService, ClientsService, StoresService, SyncService, QuotesService,
+  controllers: [AuthController, CompanyController, ClientsController, StoresController, QuotesController,
+    InvoicesController],
+  providers: [DatabaseService, AuthService, CompanyService, ClientsService, StoresService, SyncService, QuotesService,
     InvoicesService],
 })
 export class AppModule {}

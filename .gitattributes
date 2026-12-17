@@ -1,0 +1,4 @@
+# The server runs Linux, so these keep Linux line endings even when saved on Windows
+*.sh text eol=lf
+Caddyfile text eol=lf
+Dockerfile text eol=lf
