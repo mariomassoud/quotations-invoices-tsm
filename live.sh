@@ -37,7 +37,11 @@ backup() {
 
 case "${1:-}" in
   setup)
-    if [ -f .env ]; then echo "Already set up. To get the newest version: bash live.sh update"; exit 1; fi
+    if [ -f .env ]; then
+      echo "The settings are already saved. Starting the app with them."
+      start
+      exit 0
+    fi
     read -rp "Address of the app, or press Enter for quotes.totalsitemanagement.com: " domain
     domain="${domain:-quotes.totalsitemanagement.com}"
     [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Type only the name, without https:// and slashes."; exit 1; }
@@ -63,7 +67,7 @@ case "${1:-}" in
     ;;
   update)
     need_settings
-    backup
+    if [ -n "$(compose ps -q --status running db)" ]; then backup; fi
     git pull --ff-only
     start
     ;;
