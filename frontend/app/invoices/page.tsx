@@ -4,12 +4,14 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { Badge } from '@/components/Badge';
+import { EmailDialog } from '@/components/EmailDialog';
 import { type Column, DataTable } from '@/components/DataTable';
 import { Icon } from '@/components/Icon';
 import { PageHeader } from '@/components/PageHeader';
 import { Skeleton } from '@/components/Skeleton';
 import { addUp, api, money, say, sayError, shortDate } from '@/lib/api';
 import { ask } from '@/lib/ask';
+import { rememberList } from '@/lib/back';
 import type { Client, InvoiceSummary } from '@/lib/types';
 
 const count = (n: number) => `${n} ${n === 1 ? 'invoice' : 'invoices'}`;
@@ -27,6 +29,7 @@ const CARDS: { key: string; name: string; tone?: string; has: (i: InvoiceSummary
   { key: '', name: 'All', has: () => true },
   { key: 'month', name: 'This month', has: (i) => i.date.startsWith(month(0)) },
   { key: 'last', name: 'Last month', has: (i) => i.date.startsWith(month(1)) },
+  { key: 'unsent', name: 'Not emailed', has: (i) => !i.missing && !i.emailed_at },
   { key: 'incomplete', name: 'Incomplete', tone: 'error', has: (i) => Boolean(i.missing) },
 ];
 
@@ -41,6 +44,8 @@ function InvoicesPage() {
   const [search, setSearch] = useState('');
   const [card, setCard] = useState('');
   const [ticked, setTicked] = useState<Set<number>>(new Set());
+  const [emailing, setEmailing] = useState<InvoiceSummary | null>(null);
+  useEffect(() => rememberList('invoice'), [clientId]);
 
   useEffect(() => {
     Promise.all([api<InvoiceSummary[]>('/invoices'), api<Client[]>('/clients')])
@@ -110,7 +115,12 @@ function InvoicesPage() {
   const columns: Column<InvoiceSummary>[] = [
     {
       key: 'number', label: 'Invoice', sort: (i) => i.number, className: 'main order',
-      render: (i) => <Link href={`/invoices/${i.id}`}>{i.number || 'No number yet'}</Link>,
+      render: (i) => (
+        <>
+          <Link href={`/invoices/${i.id}`}>{i.number || 'No number yet'}</Link>
+          {i.emailed_at && <small className="sent"><Icon name="check" size={12} />Emailed {new Date(i.emailed_at).toLocaleDateString('en-US')}</small>}
+        </>
+      ),
     },
     { key: 'order', label: 'Work order', sort: (i) => i.work_order, className: 'day', render: (i) => i.work_order || '--' },
     {
@@ -139,6 +149,10 @@ function InvoicesPage() {
       key: 'actions', label: 'Actions', className: 'row-actions',
       render: (i) => (
         <>
+          {!i.missing && (
+            <button type="button" className="tool" title="Email" aria-label={`Email ${i.number}`}
+              onClick={() => setEmailing(i)}><Icon name="mail" size={15} /></button>
+          )}
           <Link href={`/invoices/${i.id}`} className="tool edit" title="Edit" aria-label={`Edit ${i.number || 'invoice'}`}><Icon name="pencil" size={15} /></Link>
           <button type="button" className="tool remove" title="Delete" aria-label={`Delete ${i.number || 'invoice'}`}
             onClick={() => remove([i])}><Icon name="trash" size={15} /></button>
@@ -184,6 +198,14 @@ function InvoicesPage() {
         )}
       <DataTable name="invoices" columns={columns} rows={found} filter={`${search} ${clientId} ${card}`}
         empty="Nothing matches these filters." onOpen={(i) => router.push(`/invoices/${i.id}`)} ticked={ticked} onTick={tick} />
+      {emailing && (
+        <EmailDialog invoiceId={emailing.id} title={emailing.number} onClose={() => setEmailing(null)}
+          onSent={(sent) => {
+            const changed = invoices.map((i) => (i.id === emailing.id ? { ...i, emailed_at: sent[0]?.at ?? i.emailed_at } : i));
+            last = { invoices: changed, clients };
+            setInvoices(changed);
+          }} />
+      )}
     </div>
   );
 }

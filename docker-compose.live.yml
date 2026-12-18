@@ -32,6 +32,11 @@ services:
       TSM_EMAIL: ${TSM_EMAIL:-}
       TSM_PASSWORD: ${TSM_PASSWORD:-}
       TSM_SYNC_MINUTES: ${TSM_SYNC_MINUTES:-60}
+      # The Gmail sign-in for emailing invoices, set with: bash live.sh email
+      MAIL_USER: ${MAIL_USER:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_NAME: ${MAIL_NAME:-}
     depends_on:
       db: { condition: service_healthy }
 

@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/Skeleton';
 import { QuoteCopies } from '@/components/QuoteCopies';
 import { addUp, api, money, say, sayError, shortDate } from '@/lib/api';
 import { ask } from '@/lib/ask';
+import { rememberList } from '@/lib/back';
 import { quoteCopies } from '@/lib/copies';
 import type { Client, QuoteSummary } from '@/lib/types';
 
@@ -37,6 +38,7 @@ function QuotesPage() {
   const [ticked, setTicked] = useState<Set<number>>(new Set());
   const [reviewing, setReviewing] = useState(false);
 
+  useEffect(() => rememberList('quote'), [clientId]);
   useEffect(() => {
     Promise.all([api<QuoteSummary[]>('/quotes'), api<Client[]>('/clients')])
       .then(([allQuotes, allClients]) => {

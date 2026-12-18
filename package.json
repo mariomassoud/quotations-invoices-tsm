@@ -8,6 +8,7 @@
     "dev": "concurrently -k -n back,front \"npm --prefix backend run start:dev\" \"npm --prefix frontend run dev\"",
     "user": "npm --prefix backend run user",
     "connect": "node scripts/connect.mjs",
+    "email": "node scripts/email.mjs",
     "test": "npm --prefix backend test",
     "build": "npm --prefix backend run build && npm --prefix frontend run build"
   },

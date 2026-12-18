@@ -66,6 +66,42 @@ export interface InvoiceSummary {
   currency: string;
   total: string;
   missing: string | null;
+  emailed_at: string | null; // the last time it was emailed
+}
+
+export interface EmailSent {
+  at: string;
+  by: string;
+  to: string[];
+  cc: string[];
+  files: string[]; // extra files, such as completion pictures
+}
+
+/** The name people see and the signature. */
+export interface EmailLook {
+  name: string;
+  title: string;
+  phone: string;
+  website: string;
+  email: string;
+  logo: 'picture' | 'text' | 'none'; // text: "TSM" in letters, which spam filters like better than a picture
+}
+
+/** What the email window starts with. */
+export interface EmailDraft {
+  ready: boolean; // false until email is set up
+  setup: string | null;
+  from: string; // the address
+  look: EmailLook;
+  logo: 'own' | 'company' | null; // the picture: one uploaded for emails, the company logo, or none
+  problem: string | null; // why the invoice can't be sent yet
+  file: string;
+  addresses: { email: string; note: string }[];
+  to: string[];
+  cc: string[];
+  subject: string;
+  message: string;
+  sent: EmailSent[]; // newest first
 }
 
 export interface SavedQuote {

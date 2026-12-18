@@ -6,6 +6,7 @@ import { type ClipboardEvent, type KeyboardEvent, useEffect, useMemo, useRef, us
 import { AddressFields } from '@/components/AddressFields';
 import { KindBadge } from '@/components/Badge';
 import { ClientDialog } from '@/components/ClientDialog';
+import { EmailDialog } from '@/components/EmailDialog';
 import { Icon } from '@/components/Icon';
 import { PageHeader } from '@/components/PageHeader';
 import { InvoiceSheet } from '@/components/InvoiceSheet';
@@ -15,6 +16,7 @@ import { StoreDialog } from '@/components/StoreDialog';
 import { type StoreChoice, StoreSearch } from '@/components/StoreSearch';
 import { api, money, okToLeave, say, sayError, today, unsaved } from '@/lib/api';
 import { ask } from '@/lib/ask';
+import { listAddress } from '@/lib/back';
 import { parseDetails } from '@/lib/parseDetails';
 import { type ParsedJob, nextAdditional } from '@/lib/parseJob';
 import { calculateCell, pasteCells } from '@/lib/cells';
@@ -95,6 +97,7 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | 'new' | null>(null);
+  const [emailing, setEmailing] = useState(false);
   const [changed, setChanged] = useState(false);
   const [newPart, setNewPart] = useState<number | null>(null); // scrolls to a part that was just added
   const [newStore, setNewStore] = useState<string | null>(null); // the name to start with
@@ -395,6 +398,20 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
     });
   };
 
+  /** Saves first, so the email has what is on the screen, then opens the email window. */
+  const email = () => run(async () => {
+    const saved = await save();
+    if (saved.missing) throw new Error(`Saved, but the invoice can't be emailed yet. ${saved.missing}`);
+    setEmailing(true);
+  });
+
+  /** Back to the list this was opened from, after asking if there are changes that aren't saved. */
+  const back = async () => {
+    if (!await okToLeave()) return;
+    unsaved.now = false;
+    router.push(listAddress(invoice ? 'invoice' : 'quote'));
+  };
+
   const duplicate = async () => {
     if (await okToLeave()) router.push(`${PATH[doc]}/new?copy=${id}`);
   };
@@ -449,7 +466,8 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
 
   return (
     <>
-      <PageHeader title={title} note={state && <span className="status">{state}</span>}>
+      <PageHeader title={title} note={state && <span className="status">{state}</span>}
+        onBack={back} backLabel={invoice ? 'Back to the invoices' : 'Back to the quotations'}>
         {id && <button type="button" className="danger" disabled={busy} onClick={remove}><Icon name="trash" />Delete</button>}
         {id && <button type="button" disabled={busy} onClick={duplicate}><Icon name="copy" />Duplicate</button>}
         {id && !invoice && (
@@ -459,6 +477,7 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
         <button type="button" disabled={busy} onClick={saveOnly}><Icon name="save" />Save</button>
         <button type="button" disabled={busy} onClick={() => makeFile('open')}><Icon name="file" />Open PDF</button>
         {invoice && <button type="button" disabled={busy} onClick={() => makeFile('xlsx')}><Icon name="table" />Download Excel</button>}
+        {invoice && id && <button type="button" disabled={busy} onClick={email}><Icon name="mail" />Email</button>}
         <button type="button" className="primary" disabled={busy} onClick={() => makeFile('pdf')}><Icon name="download" />Download PDF</button>
       </PageHeader>
       <form className="quote" autoComplete="off" noValidate onSubmit={(e) => e.preventDefault()}>
@@ -682,6 +701,9 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
             else loadNumber(saved.id); // the code may have changed
             setEditingClient(null);
           }} />
+      )}
+      {emailing && id && (
+        <EmailDialog invoiceId={id} title={form.number.trim() || 'invoice'} onClose={() => setEmailing(false)} />
       )}
     </>
   );

@@ -11,6 +11,22 @@ const DEFAULTS: Company = {
 };
 const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
+/** Reads { png: "<base64>" } and checks that it really is a PNG picture of a sensible size. */
+export async function readPng(body: unknown): Promise<Buffer> {
+  const { png } = asRow(body);
+  const image = Buffer.from(typeof png === 'string' ? png : '', 'base64');
+  const isPng = image.length > 24 && image.subarray(0, 8).equals(PNG_START);
+  if (!isPng || image.readUInt32BE(16) > 4000 || image.readUInt32BE(20) > 4000) {
+    fail("That picture can't be used as a logo. Try another file.");
+  }
+  try {
+    await (await PDFDocument.create()).embedPng(image);
+  } catch {
+    fail("That picture can't be used as a logo. Try another file.");
+  }
+  return image;
+}
+
 @Injectable()
 export class CompanyService {
   constructor(private readonly db: DatabaseService) {}
@@ -32,18 +48,7 @@ export class CompanyService {
 
   /** The front end turns any picture into a PNG before sending it here. */
   async saveLogo(body: unknown) {
-    const { png } = asRow(body);
-    const image = Buffer.from(typeof png === 'string' ? png : '', 'base64');
-    const isPng = image.length > 24 && image.subarray(0, 8).equals(PNG_START);
-    if (!isPng || image.readUInt32BE(16) > 4000 || image.readUInt32BE(20) > 4000) {
-      fail("That picture can't be used as a logo. Try another file.");
-    }
-    try {
-      await (await PDFDocument.create()).embedPng(image);
-    } catch {
-      fail("That picture can't be used as a logo. Try another file.");
-    }
-    await this.db.query('UPDATE company SET logo = $1', [image]);
+    await this.db.query('UPDATE company SET logo = $1', [await readPng(body)]);
   }
 
   async removeLogo() {

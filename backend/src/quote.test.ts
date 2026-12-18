@@ -5,6 +5,7 @@ import { looksAlike, nameKey } from './names';
 import { buildInvoicePdf } from './invoice-pdf';
 import { buildInvoiceXlsx } from './invoice-xlsx';
 import { checkPassword, hashPassword, passwordProblem } from './passwords';
+import { LOOK, checkFiles, cleanDraft, cleanFileName, cleanLook, defaultMessage, defaultSubject, emailHtml, emailText, readAddresses } from './mail';
 import { buildPdf } from './pdf';
 import { Client, Company, calculate, cleanInvoice, cleanQuote, locationRows, missingForInvoice, missingForPdf, moneyWriter, nextNumber } from './quote';
 import { phone } from './tsm';
@@ -161,4 +162,69 @@ test('passwords are checked against their hash', async () => {
   assert.equal(await checkPassword('Correct horse battery', saved), false);
   assert.equal(await checkPassword('', null), false);
   assert.ok(passwordProblem('short') && !passwordProblem('long enough password'));
+});
+
+test('the invoice email starts with the usual subject and message', () => {
+  assert.equal(defaultSubject('INV-MM-232', '364715027'), 'Invoice INV-MM-232 - Work Order 364715027');
+  assert.equal(defaultSubject('INV-MM-232', ' '), 'Invoice INV-MM-232');
+  assert.equal(defaultMessage('INV-MM-232', '364715027'), [
+    'Greetings,',
+    'Please find attached Invoice INV-MM-232 for the work completed under Work Order 364715027.',
+    'Let me know if you need anything further from our side.',
+    'Best regards,',
+  ].join('\n\n'));
+});
+
+test('email addresses are read from lists and typed text', () => {
+  assert.deepEqual(readAddresses('a@x.com, b@y.com; <c@z.com>  A@X.com'), ['a@x.com', 'b@y.com', 'c@z.com']);
+  assert.deepEqual(readAddresses(['a@x.com', 'b@y.com, a@x.com']), ['a@x.com', 'b@y.com']);
+  assert.deepEqual(readAddresses(undefined), []);
+});
+
+test('an email needs good addresses, a subject and a message', () => {
+  const good = { to: ['ap@client.com'], cc: 'ap@client.com, boss@client.com', subject: ' Invoice\n1 ', message: 'Hi\r\n', excel: true };
+  assert.deepEqual(cleanDraft(good),
+    { to: ['ap@client.com'], cc: ['boss@client.com'], subject: 'Invoice 1', message: 'Hi', excel: true, look: LOOK, keep: false });
+  assert.throws(() => cleanDraft({ ...good, to: [] }), /at least one address/);
+  assert.throws(() => cleanDraft({ ...good, to: ['not an address'] }), /not an email address/);
+  assert.throws(() => cleanDraft({ ...good, cc: 'ap@client' }), /in CC is not an email address/);
+  assert.throws(() => cleanDraft({ ...good, subject: '' }), /subject/);
+  assert.throws(() => cleanDraft({ ...good, message: ' ' }), /message/);
+});
+
+test('the email has the message, then the signature', () => {
+  const html = emailHtml('Greetings,\n\nLine one\nline two <b>', { ...LOOK, logo: 'picture' }, 'cid:tsm-logo');
+  assert.match(html, /<p style="margin:0 0 14px">Greetings,<\/p>/);
+  assert.match(html, /Line one<br>line two &lt;b&gt;/);
+  assert.match(html, /src="cid:tsm-logo"/);
+  assert.match(html, /Accounting Team[\s\S]*tel:\+12813015262[\s\S]*https:\/\/www\.totalsitemanagement\.com/);
+  assert.match(emailHtml('Hi', LOOK, null), />TSM</);
+  assert.equal(emailText('Hi', LOOK), 'Hi\n\nAccounting Team\n(281) 301-5262\nhttps://www.totalsitemanagement.com\n');
+});
+
+test('the sender name and signature can be changed', () => {
+  const look = cleanLook({ name: ' TSM  Accounting ', title: 'Billing', phone: '', website: 'https://tsm.com/pay', email: 'ap@tsm.com', logo: false });
+  assert.deepEqual(look, { name: 'TSM Accounting', title: 'Billing', phone: '', website: 'https://tsm.com/pay', email: 'ap@tsm.com', logo: 'none' });
+  const html = emailHtml('Hi', look, 'cid:tsm-logo');
+  assert.doesNotMatch(html, /<img|tel:|>TSM</);
+  assert.match(html, /href="https:\/\/tsm\.com\/pay"[\s\S]*mailto:ap@tsm\.com/);
+  assert.equal(emailText('Hi', look), 'Hi\n\nBilling\nhttps://tsm.com/pay\nap@tsm.com\n');
+  assert.equal(emailText('Hi', { ...look, title: '', website: '', email: '' }), 'Hi\n');
+  assert.equal(cleanLook({ ...look, name: 'A "B" <c>' }).name, 'A B c');
+  assert.equal(cleanLook({ ...look, logo: true }).logo, 'picture');
+  const text = emailHtml('Hi', { ...look, logo: 'text' }, 'cid:tsm-logo');
+  assert.match(text, />TSM</);
+  assert.doesNotMatch(text, /<img/);
+  assert.match(emailHtml('Hi', { ...look, logo: 'picture' }, null), />TSM</); // no picture yet: the letters instead
+  assert.throws(() => cleanLook({ ...look, name: ' ' }), /name people see/);
+  assert.throws(() => cleanLook({ ...look, email: 'nope' }), /not an email address/);
+  assert.throws(() => cleanLook({ ...look, website: 'not a site' }), /not a web address/);
+});
+
+test('extra files are checked before sending', () => {
+  assert.equal(cleanFileName('C:\\Users\\me\\Photo 1.jpg'), 'Photo 1.jpg');
+  assert.equal(cleanFileName('../a/b?.png'), 'b.png');
+  assert.equal(cleanFileName('   '), 'file');
+  assert.doesNotThrow(() => checkFiles([{ name: 'after.jpg', size: 1 }, { name: 'report.pdf', size: 1 }]));
+  assert.throws(() => checkFiles([{ name: 'setup.exe', size: 1 }]), /doesn't allow files like setup\.exe/);
 });

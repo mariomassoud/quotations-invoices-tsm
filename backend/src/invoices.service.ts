@@ -14,6 +14,7 @@ interface InvoiceRow {
   client_id: number | null;
   client: Client | null;
   data: Invoice;
+  emailed_at?: string | null;
 }
 
 @Injectable()
@@ -26,12 +27,13 @@ export class InvoicesService {
 
   async list() {
     const rows = await this.db.query<InvoiceRow>(
-      `SELECT i.id, i.client_id, to_jsonb(c) AS client, i.data
+      `SELECT i.id, i.client_id, to_jsonb(c) AS client, i.data,
+         (SELECT to_char(max(e.sent_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM invoice_emails e WHERE e.invoice_id = i.id) AS emailed_at
        FROM invoices i LEFT JOIN clients c ON c.id = i.client_id
        ORDER BY i.id DESC`,
     );
     const company = await this.company.get();
-    return rows.map(({ id, client_id, client, data }) => ({
+    return rows.map(({ id, client_id, client, data, emailed_at }) => ({
       id,
       client_id,
       client: client?.name ?? '',
@@ -43,6 +45,7 @@ export class InvoicesService {
       currency: data.currency,
       total: calculate(data).total,
       missing: missingForInvoice(data, client, company),
+      emailed_at: emailed_at ?? null, // the last time it was emailed
     }));
   }
 

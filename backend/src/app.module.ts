@@ -6,6 +6,8 @@ import { ClientsService } from './clients.service';
 import { CompanyController } from './company.controller';
 import { CompanyService } from './company.service';
 import { DatabaseService } from './database.service';
+import { EmailController, EmailLogoController } from './email.controller';
+import { EmailService } from './email.service';
 import { InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
 import { QuotesController } from './quotes.controller';
@@ -16,8 +18,8 @@ import { SyncService } from './sync.service';
 
 @Module({
   controllers: [AuthController, CompanyController, ClientsController, StoresController, QuotesController,
-    InvoicesController],
+    InvoicesController, EmailController, EmailLogoController],
   providers: [DatabaseService, AuthService, CompanyService, ClientsService, StoresService, SyncService, QuotesService,
-    InvoicesService],
+    InvoicesService, EmailService],
 })
 export class AppModule {}

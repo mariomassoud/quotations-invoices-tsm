@@ -38,7 +38,7 @@ Create an empty database, copy `backend/.env.example` to `backend/.env`, fill in
 - **Invoice numbers** fill in by themselves: `INV-`, the client's code, then one more than the highest number used. Set the code and the last number used outside the app with Edit client. A number can't be used twice.
 - **On the invoice:** the phone, email and contact line are under Company details. "Sales Taxes included" is printed unless you untick it or there is a tax rate.
 - **Delete quotations** with the bin on a row, or tick several and choose Delete. **Duplicates** (same work order, type, client, store and amounts) are pointed out above the list; you choose which to delete.
-- **In the form,** Ctrl+S saves, and Enter in Qty or Price goes to the next line.
+- **In the form,** Ctrl+S saves, and Enter in Qty or Price goes to the next line. Back goes to the list you came from, with its filters.
 - **Client names follow the Total Site Management system.** When a client is renamed there, it changes here with the next update. A client you typed by hand with the same name is joined to it.
 - **Clients with different spellings:** capitals, spaces, punctuation and endings like LLC are ignored when matching. For similar names, the Clients page asks whether they are the same company and merges them if you say so.
 - **Stores** come from the Total Site Management system. Run `npm run connect`, type the sign-in and restart the app: the list then updates by itself while the app runs, every hour. Or import it by hand on the Stores page from a saved `stores?fetchAll=true` page. Stores are updated, never added twice, and never deleted.
@@ -51,6 +51,7 @@ Create an empty database, copy `backend/.env.example` to `backend/.env`, fill in
 - **Breakdown:** leave Qty empty for a flat amount, or fill it in for `2 x $120`.
 - **Totals** are worked out in this order: breakdowns, then + and − options, then tax.
 - **Saved quotations stay editable**, and changes to a client or your company details show up in any PDF you make afterwards. Keep the PDFs you send as your record.
+- **Email an invoice:** choose Email on the invoice, or the envelope on its row in the list. Tick the addresses to send to; the ones used for that client before are on the list, and the ones used last time are ticked. Type another address to add it. The subject and message can be changed before sending; the signature and logo are added below the message. The name people see and the signature are set under Invoice emails on Company details; Edit under Name and signature changes them for one email, or makes the change the standard too. The logo there can be a picture (upload one just for emails, or the company logo is used), TSM in letters, or none; spam filters trust short emails without a picture a little more. The × next to an address takes it off the list for that client; one from the client details is taken out of them too, after asking. The PDF is always attached, the Excel file if you tick it. Attach files adds more, such as completion pictures (up to about 17 MB together, the most Gmail takes in one email); large photos are made smaller by themselves. The list shows when each invoice was emailed, and Not emailed shows the ones still to send. Sent emails are in the Sent folder of the Gmail account.
 - **PDF text** can use Western European characters (English, Spanish, French and so on). Anything else gives a clear error instead of a broken PDF.
 
 ## Where things are
@@ -63,6 +64,9 @@ Create an empty database, copy `backend/.env.example` to `backend/.env`, fill in
 | `backend/src/invoice-xlsx.ts` | The same layout as an Excel file |
 | `frontend/components/InvoiceSheet.tsx` | The invoice sheet |
 | `frontend/lib/parseDetails.ts` | Finds numbers, client and store in pasted text |
+| `backend/src/mail.ts` | The invoice email: subject, message and signature |
+| `backend/src/email.service.ts` | Sends invoices through Gmail and remembers the addresses |
+| `frontend/components/EmailDialog.tsx` | The email window |
 | `backend/src/auth.service.ts` | Sign-in, and locking everything behind it |
 | `live.sh`, `docker-compose.live.yml`, `Caddyfile` | Running it on a server |
 | `backend/src/database.service.ts` | Connects to Postgres and creates the tables |
@@ -72,6 +76,16 @@ Create an empty database, copy `backend/.env.example` to `backend/.env`, fill in
 | `frontend/components/DataTable.tsx` | The lists: sorting, pages and scrolling |
 
 Check the totals and the PDF with `npm test`.
+
+## Email
+
+Invoices are sent through Google Workspace (Gmail), from accounting@totalsitemanagement.com.
+
+1. **App password.** Sign in to Google with the account that will send, open https://myaccount.google.com/apppasswords, name it "Quotation app" and copy the 16 letters. It needs 2-Step Verification on that account. If the page says app passwords are not available, the Google Workspace admin has to allow them.
+2. **From address.** If you sign in with another account than accounting@totalsitemanagement.com, add accounting@ in that Gmail under Settings, Accounts, "Send mail as". Otherwise Gmail sends from the account itself.
+3. **Save it.** Online: `bash live.sh email`. On your computer: `npm run email`, then restart the app. Both try the sign-in once, without sending anything.
+
+A new app password is needed when the Google password changes. Make one and run the same command again. The name people see and the signature are changed in the email window itself; the ones it starts with are in `backend/src/mail.ts`.
 
 ## Sign-in
 

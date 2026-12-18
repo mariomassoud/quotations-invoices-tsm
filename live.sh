@@ -3,6 +3,7 @@
 #   bash live.sh setup            first time: asks for the settings and starts the app
 #   bash live.sh restore FILE     replaces all data with a backup file
 #   bash live.sh user             adds a person, gives a new password, or removes someone
+#   bash live.sh email            sets the Gmail sign-in for emailing invoices, and tries it
 #   bash live.sh update           gets the newest version from GitHub and restarts
 #   bash live.sh backup           makes a backup now, in the backups folder
 #   bash live.sh status | logs    what is running, or the latest messages
@@ -71,6 +72,35 @@ case "${1:-}" in
     if [ -n "$(compose ps -q --status running db)" ]; then backup; fi
     git pull --ff-only
     start
+    ;;
+  email)
+    need_settings
+    echo "Gmail sign-in for emailing invoices. \"Email\" in README.md says how to get an app password."
+    read -rp "Google account that signs in, such as mario@totalsitemanagement.com: " mail_user
+    read -rsp "App password from Google, 16 letters (it stays hidden): " mail_password; echo
+    mail_password="${mail_password// /}"
+    read -rp "Send invoices from, or press Enter for accounting@totalsitemanagement.com: " mail_from
+    mail_from="${mail_from:-accounting@totalsitemanagement.com}"
+    for address in "$mail_user" "$mail_from"; do
+      [[ "$address" =~ ^[^[:space:]@\']+@[^[:space:]@\']+\.[A-Za-z]{2,}$ ]] || { echo "\"$address\" is not an email address. Nothing was changed."; exit 1; }
+    done
+    [[ "$mail_password" =~ ^[A-Za-z0-9]{8,64}$ ]] || { echo "That doesn't look like a Google app password (16 letters). Nothing was changed."; exit 1; }
+    umask 077
+    { grep -v '^MAIL_' .env || true
+      echo "MAIL_USER=$mail_user"
+      echo "MAIL_PASSWORD='$mail_password'"
+      echo "MAIL_FROM=$mail_from"
+    } > .env.new
+    mv .env.new .env
+    umask 022
+    start
+    echo "Trying the sign-in with Gmail (nothing is sent)..."
+    if compose exec -T back node dist/mail-check.js; then
+      echo "Done. The Email button on an invoice now sends from $mail_from."
+    else
+      echo "Run bash live.sh email again with a new app password."
+      exit 1
+    fi
     ;;
   user)
     need_settings

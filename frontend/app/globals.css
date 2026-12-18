@@ -107,6 +107,8 @@ input[type=radio] { width: 15px; height: 15px; margin: 0; padding: 0; box-shadow
 .menu-shade { display: none; }
 main { grid-column: 2; min-width: 0; overflow: auto; padding: 0 24px 24px; scroll-padding-top: 76px; }
 
+.page-header .back { gap: 4px; height: 32px; padding: 0 10px 0 6px; color: var(--text-2); }
+.page-header .back:hover { color: var(--text); }
 .page-header { position: sticky; z-index: 5; top: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 61px; margin-bottom: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); background: var(--bg-app); }
 h1 { overflow: hidden; text-overflow: ellipsis; font-size: 18px; line-height: 1.5; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
 .count { color: var(--muted); font-weight: 600; }
@@ -118,6 +120,7 @@ main:has(> .fill) { padding-bottom: 0; }
 .fill { display: flex; flex-direction: column; height: 100%; }
 .fill > * { flex: none; }
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.kpis:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .kpis button { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-content: start; justify-items: start; align-items: baseline; gap: 0 8px; height: 54px; padding: 6px 12px; text-align: left; }
 .kpis span { grid-column: 1 / -1; color: var(--text-2); font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .kpis strong { font-size: 16px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -371,6 +374,52 @@ dialog .first { margin-right: auto; }
 dialog .problem { margin-top: 12px; }
 .passwords { display: grid; gap: 14px; }
 .passwords .check { margin-top: 0; }
+.email { display: grid; gap: 14px; }
+.email fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.email legend { margin-bottom: 6px; padding: 0; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.email .addresses { display: grid; max-height: 190px; overflow-y: auto; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); }
+.email .address { display: flex; align-items: center; gap: 6px; }
+.email .address + .address { border-top: 1px solid var(--border); }
+.email .address .check { flex: 1; min-width: 0; margin: 0; padding: 6px 0; color: var(--text); font-size: 14px; font-weight: 400; }
+.email .address .tool { flex: none; width: 26px; height: 26px; color: var(--muted); }
+.email .address .tool:hover { color: var(--error); }
+.email .addresses span { overflow-wrap: anywhere; }
+.email .addresses small { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.email .add { display: flex; gap: 8px; margin-top: 8px; }
+.email .add button { flex: none; height: 40px; }
+.email .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 8px; background: var(--warning-bg); color: color-mix(in srgb, var(--warning) 70%, var(--text)); }
+.email.dragging { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 8px; }
+.email .look { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 8px; }
+.email .look .lines { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 4px; color: var(--text-2); }
+.email .look .lines b { color: var(--text); }
+.email .logo-thumb { max-width: 60px; max-height: 26px; padding: 2px 4px; border-radius: 4px; background: #fff; }
+.look-fields fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.look-fields legend { margin-bottom: 6px; padding: 0; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.logo-choice { display: grid; gap: 8px; }
+.logo-choice legend { margin-bottom: 2px; }
+.logo-options { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.logo-options .check { margin: 0; color: var(--text); font-size: 14px; font-weight: 400; }
+.logo-choice > small, .look-fields .picture small { color: var(--muted); font-size: 12px; }
+.look-fields .picture { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.look-fields .picture .logo-box { width: 160px; height: 70px; margin: 0; }
+.look-fields .picture .logo-box img { max-width: 136px; max-height: 50px; }
+.look-fields .picture .buttons-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.look-fields .picture .button.file { position: relative; overflow: hidden; }
+.email .logo-tag { padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-family: Georgia, serif; font-size: 11px; font-weight: 700; }
+.look-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; padding: 12px; border: 1px dashed var(--border-strong); border-radius: 8px; }
+.look-fields .wide { grid-column: 1 / -1; }
+.look-fields label > small { display: block; margin-top: 4px; color: var(--muted); font-weight: 400; }
+.look-fields .check { margin: 0; color: var(--text); font-size: 14px; font-weight: 400; }
+.email .attached { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.email .attached li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 4px 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-soft); }
+.email .attached li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.email .attached li > small { margin-left: auto; padding-left: 8px; color: var(--muted); white-space: nowrap; }
+.email .attached li .tool { width: 26px; height: 26px; }
+.email .attach { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.email .attach .check { margin: 0 0 0 auto; color: var(--text); font-size: 14px; font-weight: 400; }
+.email .attach .problem { margin: 0; }
+@media (max-width: 560px) { .look-fields { grid-template-columns: 1fr; } }
+td small.sent { display: flex; align-items: center; gap: 4px; color: var(--success); }
 .same { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .choices { max-height: 180px; min-width: 0; overflow-y: auto; margin: 18px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .choices legend { margin-left: -4px; padding: 0 4px; color: var(--text-2); font-size: 12px; font-weight: 500; }
@@ -409,7 +458,7 @@ dialog .problem { margin-top: 12px; }
 @media (max-width: 1000px) {
   .quote { grid-template-columns: minmax(0, 1fr); }
   .summary { position: static; max-height: none; }
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis, .kpis:has(> :nth-child(5)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   td { min-width: 110px; }
   .tick, .end { min-width: 0; }
 }

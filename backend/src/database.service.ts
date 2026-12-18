@@ -104,6 +104,37 @@ const SCHEMA = `
     finished_at timestamptz NOT NULL
   );
   CREATE INDEX IF NOT EXISTS quotes_client_id ON quotes (client_id);
+
+  -- Each time an invoice was emailed, and to whom
+  CREATE TABLE IF NOT EXISTS invoice_emails (
+    id serial PRIMARY KEY,
+    invoice_id integer NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    sent_at timestamptz NOT NULL DEFAULT now(),
+    sent_by text NOT NULL,
+    recipients text[] NOT NULL,
+    cc text[] NOT NULL,
+    subject text NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS invoice_emails_invoice_id ON invoice_emails (invoice_id);
+
+  -- Addresses invoices were sent to, offered again for the same client's next invoice
+  CREATE TABLE IF NOT EXISTS client_emails (
+    client_id integer NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    email text NOT NULL,
+    used_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS client_emails_address ON client_emails (client_id, lower(email));
+  -- The names of the extra files sent, such as completion pictures (the files themselves are not kept)
+  ALTER TABLE invoice_emails ADD COLUMN IF NOT EXISTS files text[] NOT NULL DEFAULT '{}';
+
+  -- The sender name and the signature of invoice emails, as last chosen
+  CREATE TABLE IF NOT EXISTS email_settings (
+    id integer PRIMARY KEY CHECK (id = 1),
+    look jsonb NOT NULL DEFAULT '{}'
+  );
+  INSERT INTO email_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
+  -- A logo only for emails, kept small. Without one, emails use the company logo.
+  ALTER TABLE email_settings ADD COLUMN IF NOT EXISTS logo bytea;
   CREATE INDEX IF NOT EXISTS quotes_work_order ON quotes (work_order);
 `;
 

@@ -3,34 +3,22 @@
 import { useRouter } from 'next/navigation';
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
 import { AddressFields } from '@/components/AddressFields';
+import { type EmailPicture, EmailLookFields, pictureOf } from '@/components/EmailLookFields';
 import { Icon } from '@/components/Icon';
 import { PageHeader } from '@/components/PageHeader';
 import { Skeleton } from '@/components/Skeleton';
 import { Section } from '@/components/Section';
 import { api, say, sayError, unsaved } from '@/lib/api';
-import type { Company } from '@/lib/types';
+import { toPng } from '@/lib/picture';
+import type { Company, EmailLook } from '@/lib/types';
 import { useUnsavedWarning } from '@/lib/useUnsavedWarning';
-
-/** Shrinks the picture if it's large and turns it into a PNG the PDF can use. */
-async function toPng(file: File): Promise<string> {
-  let picture: ImageBitmap;
-  try {
-    picture = await createImageBitmap(file);
-  } catch {
-    throw new Error("That file isn't a picture that can be used. Try a PNG or JPG.");
-  }
-  const scale = Math.min(1, 1200 / Math.max(picture.width, picture.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(picture.width * scale));
-  canvas.height = Math.max(1, Math.round(picture.height * scale));
-  canvas.getContext('2d')!.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/png').split(',')[1];
-}
 
 export default function CompanyPage() {
   const router = useRouter();
   const [form, setForm] = useState<Company | null>(null);
   const [logo, setLogo] = useState('');
+  const [look, setLook] = useState<EmailLook | null>(null);
+  const [picture, setPicture] = useState<EmailPicture>({ kind: null, url: '' });
   useUnsavedWarning();
 
   const showLogo = async () => {
@@ -39,6 +27,10 @@ export default function CompanyPage() {
   };
   useEffect(() => {
     api<Company>('/company').then(setForm).catch(sayError);
+    api<{ look: EmailLook; logo: EmailPicture['kind'] }>('/email/look').then((saved) => {
+      setLook(saved.look);
+      setPicture(pictureOf(saved.logo));
+    }).catch(sayError);
     showLogo().catch(() => undefined);
   }, []);
 
@@ -57,6 +49,7 @@ export default function CompanyPage() {
     event.preventDefault();
     try {
       await api<Company>('/company', 'PUT', form);
+      if (look) await api('/email/look', 'PUT', look);
       unsaved.now = false;
       window.dispatchEvent(new Event('company')); // the menu shows the name and logo
       say('Company details saved.');
@@ -71,6 +64,7 @@ export default function CompanyPage() {
     try {
       await api('/company/logo', 'PUT', { png: await toPng(file) });
       await showLogo();
+      if (picture.kind !== 'own') setPicture(pictureOf('company')); // emails use it while they have none of their own
       window.dispatchEvent(new Event('company'));
       say('Logo saved.');
     } catch (error) { sayError(error); }
@@ -81,6 +75,7 @@ export default function CompanyPage() {
     try {
       await api('/company/logo', 'DELETE');
       setLogo('');
+      if (picture.kind === 'company') setPicture(pictureOf(null));
       window.dispatchEvent(new Event('company'));
     } catch (error) { sayError(error); }
   };
@@ -123,6 +118,17 @@ export default function CompanyPage() {
             <label>Email<input {...field('invoice_email')} type="email" maxLength={200} /></label>
             <label className="wide">Contact for questions<input {...field('invoice_contact')} maxLength={200} /></label>
           </div>
+        </Section>
+
+        <Section title="Invoice emails" hint="The name people see and the signature below the message. Each email can still be changed before sending.">
+          {look
+            ? (
+              <div className="look-fields">
+                <EmailLookFields look={look} picture={picture} onPicture={setPicture}
+                  onChange={(changes) => { unsaved.now = true; setLook({ ...look, ...changes }); }} />
+              </div>
+            )
+            : <p className="hint">Loading…</p>}
         </Section>
 
         <Section title="New quotations and invoices" hint="They start with these. With a 0% rate there is no tax line.">

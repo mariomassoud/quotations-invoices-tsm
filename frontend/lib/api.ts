@@ -9,16 +9,18 @@ function signInAgain() {
 
 async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
   let reply: Response;
+  const form = body instanceof FormData; // files: the browser sets the type itself
   try {
     reply = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined || form ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     });
   } catch {
     throw new Error(OFFLINE);
   }
   if (reply.status === 204) return undefined as T;
+  if (reply.status === 413) throw new Error('That is too much to send at once. Leave out some files or make them smaller.');
   const answer = await reply.json().catch(() => null);
   if (reply.ok) return answer as T;
   if (reply.status === 401) {
