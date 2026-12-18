@@ -4,6 +4,7 @@
 #   bash live.sh restore FILE     replaces all data with a backup file
 #   bash live.sh user             adds a person, gives a new password, or removes someone
 #   bash live.sh email            sets the Gmail sign-in for emailing invoices, and tries it
+#   bash live.sh gmail            sets the Gmail account read for quotations, and tries it
 #   bash live.sh update           gets the newest version from GitHub and restarts
 #   bash live.sh backup           makes a backup now, in the backups folder
 #   bash live.sh status | logs    what is running, or the latest messages
@@ -99,6 +100,30 @@ case "${1:-}" in
       echo "Done. The Email button on an invoice now sends from $mail_from."
     else
       echo "Run bash live.sh email again with a new app password."
+      exit 1
+    fi
+    ;;
+  gmail)
+    need_settings
+    echo "The Gmail account where you write the reply drafts. It can be another account than the one sending invoices."
+    read -rp "Gmail account to read, such as mario@totalsitemanagement.com: " quotes_user
+    read -rsp "App password for that account, 16 letters (it stays hidden): " quotes_password; echo
+    quotes_password="${quotes_password// /}"
+    [[ "$quotes_user" =~ ^[^[:space:]@\']+@[^[:space:]@\']+\.[A-Za-z]{2,}$ ]] || { echo "\"$quotes_user\" is not an email address. Nothing was changed."; exit 1; }
+    [[ "$quotes_password" =~ ^[A-Za-z0-9]{8,64}$ ]] || { echo "That doesn't look like a Google app password (16 letters). Nothing was changed."; exit 1; }
+    umask 077
+    { grep -v '^QUOTES_MAIL_' .env || true
+      echo "QUOTES_MAIL_USER=$quotes_user"
+      echo "QUOTES_MAIL_PASSWORD='$quotes_password'"
+    } > .env.new
+    mv .env.new .env
+    umask 022
+    start
+    echo "Trying the sign-in with Gmail (nothing is changed)..."
+    if compose exec -T back node dist/gmail-check.js; then
+      echo "Done. Drafts in $quotes_user with a proposal now get a quotation."
+    else
+      echo "Run bash live.sh gmail again with a new app password."
       exit 1
     fi
     ;;

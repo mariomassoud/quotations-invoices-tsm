@@ -319,7 +319,8 @@ export function QuoteForm({ loaded }: { loaded: Loaded }) {
       parts.push(keyedPart(clash ? { ...part, title: nextAdditional(taken) } : part));
     }
     const kept = replace && job.options.length ? [] : form.options;
-    change({ parts, options: [...kept, ...job.options.map(keyed)] });
+    // A text that starts with INCREASE: makes an increase, one with PROPOSAL: a quotation
+    change({ parts, options: [...kept, ...job.options.map(keyed)], ...(!invoice && job.kind ? { kind: job.kind } : {}) });
   };
 
   const removePart = async (key: number) => {

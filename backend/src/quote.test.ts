@@ -5,6 +5,11 @@ import { looksAlike, nameKey } from './names';
 import { buildInvoicePdf } from './invoice-pdf';
 import { buildInvoiceXlsx } from './invoice-xlsx';
 import { checkPassword, hashPassword, passwordProblem } from './passwords';
+import { draftText, noteHtml, pdfLines, withoutNote } from './mail-reading';
+import { clientInText, parseDetails } from './reading/parseDetails';
+import { parseJob } from './reading/parseJob';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { LOOK, checkFiles, cleanDraft, cleanFileName, cleanLook, defaultMessage, defaultSubject, emailHtml, emailText, readAddresses } from './mail';
 import { buildPdf } from './pdf';
 import { Client, Company, calculate, cleanInvoice, cleanQuote, locationRows, missingForInvoice, missingForPdf, moneyWriter, nextNumber } from './quote';
@@ -33,7 +38,9 @@ const rtu = () => job({
   ],
 });
 
-const client: Client = { id: 1, name: 'Client', contact: '', address: '', email: '', phone: '', invoice_code: 'TH', invoice_last: 78 };
+const client: Client = {
+  id: 1, name: 'Client', contact: '', address: '', email: '', phone: '', invoice_code: 'TH', invoice_last: 78, other_names: [], domains: [],
+};
 const company: Company = {
   name: 'Company', address: '', phone: '', email: '', website: '', tax_id: '', color: '#1f5c4d',
   paper: 'letter', currency: 'USD', tax_name: 'Tax', tax_rate: '0',
@@ -227,4 +234,88 @@ test('extra files are checked before sending', () => {
   assert.equal(cleanFileName('   '), 'file');
   assert.doesNotThrow(() => checkFiles([{ name: 'after.jpg', size: 1 }, { name: 'report.pdf', size: 1 }]));
   assert.throws(() => checkFiles([{ name: 'setup.exe', size: 1 }]), /doesn't allow files like setup\.exe/);
+});
+
+test('the back end reads text with the same reader as the paste box', () => {
+  const front = join(__dirname, '..', '..', 'frontend', 'lib');
+  if (!existsSync(front)) return; // only the back end is here, as when the server builds it
+  for (const file of ['parseJob.ts', 'parseDetails.ts', 'address.ts']) {
+    const copy = readFileSync(join(__dirname, '..', 'src', 'reading', file), 'utf8').replace(/\r/g, '');
+    assert.equal(copy, readFileSync(join(front, file), 'utf8').replace(/\r/g, ''), `${file} differs from the front end's. Run: npm run reading`);
+  }
+});
+
+const clients = [
+  { id: 6, name: 'Cornerstone Facility Solutions', invoice_code: 'CF' },
+  { id: 15, name: 'Siteworks FM LLC', invoice_code: 'SW', other_names: ['Siteworks Consulting'], domains: ['siteworksconsulting.com'] },
+];
+
+test('clients are recognized by other names, email domains and names in sentences', () => {
+  assert.equal(clientInText('From: Nicole@siteworksconsulting.com <emailer@facilit.fm>', clients), 15);
+  assert.equal(clientInText('Prepared for Siteworks Consulting', clients), 15);
+  assert.equal(clientInText('This work order is being managed by Cornerstone Facility Solutions.', clients), 6);
+  assert.equal(clientInText('Nothing here', clients), null);
+  assert.equal(parseDetails('Bill to\nSiteworks Consulting', clients, []).client_id, 15);
+});
+
+test('a work order and a store number are found in an email subject', () => {
+  const stores = [{ name: "Cavender's Boot City - Tucson", number: 'CBC111', address: '4220 North Oracle Road\nTucson, AZ 85705', client_ids: [15] }];
+  const found = parseDetails("Woman's bathroom drain @ Cavender's Boot City 4220 North Oracle Rd Tucson AZ 85705// PO # 149673-02 - Tucson # CBC111", clients, stores);
+  assert.equal(found.work_order, '149673-02');
+  assert.equal(found.store_name, "Cavender's Boot City - Tucson");
+  assert.equal(found.client_id, 15);
+});
+
+test('PROPOSAL: and INCREASE: start the job and leave out the greeting', () => {
+  const job = parseJob('Please find our increase request.\n\n*INCREASE:*\nFound 13 damaged tiles.\n\nBREAKDOWN:\nTiles: 13 x $20 = $260\n*TOTAL: $260*');
+  assert.equal(job.kind, 'increase');
+  assert.equal(job.parts[0].findings, 'Found 13 damaged tiles.');
+  assert.deepEqual(job.parts[0].items, [{ description: 'Tiles', quantity: '13', price: '20' }]);
+  assert.deepEqual(job.problems, []);
+  assert.equal(parseJob('PROPOSAL:\nText').kind, 'quotation');
+  assert.equal(parseJob('Text only').kind, undefined);
+});
+
+test('a draft gives only its own words', () => {
+  const html = '<div dir="ltr">Hi<div><b>PROPOSAL:</b></div><div>Line one<br>Misc: $5 &amp; more</div></div><br>'
+    + '<div class="gmail_quote"><div class="gmail_attr">On Thu, Nicole wrote:</div><blockquote>old $900</blockquote></div>';
+  assert.equal(draftText(html, ''), 'Hi\nPROPOSAL:\nLine one\nMisc: $5 & more');
+  assert.equal(draftText(null, 'Hi\nTotal: $5\n\nOn Thu, Dec 17, 2026 at 11:41 AM Nicole <n@x.com>\nwrote:\n> old'), 'Hi\nTotal: $5');
+  const noted = noteHtml(['No store.']) + html;
+  assert.equal(withoutNote(noted), html);
+  assert.ok(!draftText(noted, '').includes('TSM Quotes'));
+});
+
+test('a work order PDF is read column by column, without our own address', () => {
+  const at = (text: string, x: number, y: number) => ({ text, x, y, width: text.length * 5 });
+  const text = pdfLines([
+    at('SERVICE LOCATION', 28, 635), at('VENDOR #', 325, 635),
+    at('Jefferson Dental', 30, 623), at('Total Site Management', 326, 623),
+    at('5406 Airline Drive', 30, 613), at('1710 Old Alvin Road', 326, 613),
+    at('Houston, TX 77076', 30, 602), at('Pearland, TX 77581', 326, 602),
+  ], 'Total Site Management LLC');
+  assert.equal(text, 'SERVICE LOCATION\nJefferson Dental\n5406 Airline Drive\nHouston, TX 77076');
+});
+
+test('greetings, introductions and sign-offs are left out, without PROPOSAL: or INCREASE:', () => {
+  const body = 'Team found 13 damaged tiles below the vent.\n\nBreakdown:\nTiles: 13 x $20 = $260\n\nTotal: $260';
+  const increase = parseJob(`Hi Nicole,\n\nPlease find our increase request below.\n\n${body}\n\nThank you,\nMario M\n(281) 301-5208`);
+  assert.equal(increase.kind, 'increase');
+  assert.equal(increase.parts.length, 1);
+  assert.equal(increase.parts[0].findings, 'Team found 13 damaged tiles below the vent.');
+  assert.deepEqual(increase.problems, []);
+  assert.equal(parseJob(`Good morning,\nHere is our proposal for this work order:\n${body}\nBest regards`).kind, 'quotation');
+  assert.equal(parseJob(`Hello team,\nAttached is our quotation.\n${body}`).parts[0].findings, 'Team found 13 damaged tiles below the vent.');
+  const plain = parseJob(`${body}\n\nOn Tue, Nov 17, 2026 at 2:07 PM Mario M <mario@x.com>\nwrote:\n> Old: $900`);
+  assert.equal(plain.kind, undefined);
+  assert.equal(plain.parts.length, 1);
+});
+
+test('an increase is found however it is written', () => {
+  const body = 'Breakdown:\nTiles: 13 x $20 = $260\nTotal: $260';
+  assert.equal(parseJob(`NTE INCREASE:\nFound 13 damaged tiles.\n${body}`).kind, 'increase');
+  assert.equal(parseJob(`*Increase Request*\nFound 13 damaged tiles.\n${body}`).kind, 'increase');
+  assert.equal(parseJob(`Hi Nicole,\nThe team found 13 damaged tiles, so we need an NTE increase to finish.\n${body}`).kind, 'increase');
+  assert.equal(parseJob(`Hi Nicole,\nThe leak increased overnight.\n${body}`).kind, undefined);
+  assert.equal(parseJob(`PROPOSAL:\nFound tiles; no increase of the area.\n${body}`).kind, 'quotation');
 });

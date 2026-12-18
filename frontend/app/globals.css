@@ -408,7 +408,7 @@ dialog .problem { margin-top: 12px; }
 .email .logo-tag { padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-family: Georgia, serif; font-size: 11px; font-weight: 700; }
 .look-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; padding: 12px; border: 1px dashed var(--border-strong); border-radius: 8px; }
 .look-fields .wide { grid-column: 1 / -1; }
-.look-fields label > small { display: block; margin-top: 4px; color: var(--muted); font-weight: 400; }
+.look-fields label > small, dialog .grid label > small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
 .look-fields .check { margin: 0; color: var(--text); font-size: 14px; font-weight: 400; }
 .email .attached { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .email .attached li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 4px 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-soft); }
@@ -644,3 +644,14 @@ dialog[data-leaving]::backdrop { opacity: 0; transition: opacity .14s ease-in; }
   .date-pop .presets { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-right: 0; border-bottom: 1px solid var(--border); }
   .date-pop .presets small { display: none; }
 }
+
+/* Quotations from Gmail */
+.gmail-quotes { display: grid; gap: 12px; }
+.gmail-quotes p { margin: 0; }
+.gmail-quotes .label-name { padding: 1px 6px; border-radius: 4px; background: var(--bg-soft); border: 1px solid var(--border); font-weight: 500; white-space: nowrap; }
+.gmail-quotes .problem { color: var(--error); }
+.gmail-recent { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.gmail-recent li { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.gmail-recent .when { flex: none; width: 110px; color: var(--muted); font-size: .9em; }
+.gmail-recent .what { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.gmail-recent small { color: var(--error); }

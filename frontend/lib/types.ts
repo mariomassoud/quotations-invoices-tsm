@@ -146,6 +146,8 @@ export interface ClientDetails {
   phone: string;
   invoice_code: string | null; // "TH" in INV-TH-078
   invoice_last: number | string; // text while it is being typed
+  other_names?: string[]; // "Siteworks Consulting" for Siteworks FM LLC: recognized in pasted text and in Gmail
+  domains?: string[]; // "siteworksconsulting.com": an email from this domain is from this client
 }
 
 export interface Client extends ClientDetails {

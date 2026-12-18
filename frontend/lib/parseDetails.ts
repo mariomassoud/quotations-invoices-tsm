@@ -30,6 +30,11 @@ const DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
 const INVOICE = /\binv[-_ ]?([a-z]{1,10})[-_ ]?(\d{1,7})\b/i;
 const ORDER = /^(?:work\s*order|w\s?[./]?\s?o|purchase\s*order|p\.?o|order|job|ticket|reference|ref|tracking)\b\.?\s*(?:number|no|num|id)?\.?\s*[:#-]*\s*((?:[a-z]{1,5}[ -])?[\w-]*\d{3}[\w-]*)$/i;
 const BARE_ORDER = /^(?:[a-z]{1,5}[ -]?)?\d{5,}(?:-\d{1,3})?$/i;
+// "PO # 149673-02" inside a longer line, such as an email subject
+const INLINE_ORDER = /\b(?:p\.?\s?o|w\.?\s?o|work\s*order|purchase\s*order)\b\.?\s*(?:#|no\.?|num(?:ber)?)?\s*[:#-]?\s*((?:[a-z]{1,5}-?)?\d[\w-]{3,}\d)/i;
+// "Loc # CBC111", "Store #1234", "Pep Boys #06701": numbers that may be a saved store's
+const STORE_CODE = /(?:\b(?:loc(?:ation)?|store|site|unit|branch)\b\.?\s*(?:#|no\.?|num(?:ber)?)?|#)\s*:?\s*([a-z]{0,6}\d[a-z0-9-]*)/gi;
+const EMAIL = /[\w.+-]+@((?:[\w-]+\.)+[a-z]{2,})/gi;
 const JOB_STARTS = /^(?:notes?|scope(?:\s+of\s+(?:the\s+)?works?)?|(?:(?:price|cost)\s+)?breakdown|findings?|what the team found|incurred|(?:first|second|third)?\s*additional)\b\s*(?::|$)/i;
 const LABELS: [RegExp, 'location' | 'bill' | 'address' | 'skip'][] = [
   [/^(?:service\s*(?:location|address)|location(?:\s*name)?|store(?:\s*name)?|site(?:\s*name)?|property)\s*(?::\s*(.*))?$/i, 'location'],
@@ -40,6 +45,35 @@ const LABELS: [RegExp, 'location' | 'bill' | 'address' | 'skip'][] = [
 const FOOTER = /^(?:thank you for your business|sales tax(?:es)? included|if you have any questions about this|mario at \()/i;
 
 const squash = (value: string) => value.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+/** "06701" and "6701" are the same store number */
+const storeNumber = (value: string) => squash(value).replace(/^0+(?=\d)/, '');
+/** A name as words, for finding it inside a sentence: "Siteworks FM, LLC" is "siteworks fm" */
+const words = (value: string) => value.toLowerCase().replace(/&/g, ' and ')
+  .replace(/[,\s]+(?:llc|l\.l\.c\.|inc|corp|ltd|co)\.?\s*$/i, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const namesOf = (client: Client) => [client.name, ...(client.other_names ?? [])];
+
+/**
+ * The client a text is from when no line names it on its own: someone writing from one of its email
+ * domains, or one of its names inside a sentence ("This work order is managed by Cornerstone Facility Solutions").
+ * Gives up when two clients fit equally well.
+ */
+export function clientInText(text: string, clients: Client[]): number | null {
+  const domains = [...text.matchAll(EMAIL)].map((m) => m[1].toLowerCase());
+  const byDomain = new Set(clients.filter((c) => (c.domains ?? [])
+    .some((d) => domains.some((one) => one === d || one.endsWith(`.${d}`)))).map((c) => c.id));
+  if (byDomain.size === 1) return [...byDomain][0];
+  const flat = ` ${words(text)} `;
+  let best: { id: number; length: number; tie: boolean } | null = null;
+  for (const client of clients) {
+    for (const name of namesOf(client)) {
+      const key = words(name);
+      if (key.length < 5 || !flat.includes(` ${key} `)) continue;
+      if (!best || key.length > best.length) best = { id: client.id, length: key.length, tie: false };
+      else if (key.length === best.length && best.id !== client.id) best.tie = true;
+    }
+  }
+  return best && !best.tie ? best.id : null;
+}
 const company = (value: string) => squash(value.replace(/[,\s]+(?:llc|l\.l\.c\.|inc|corp|ltd|co)\.?\s*$/i, ''));
 const number = (value: string) => value.replace(/[$,\s]/g, '');
 const isNumber = (value: string) => /^-?(?:\d+\.?\d*|\.\d+)$/.test(number(value)) && /\d/.test(value);
@@ -123,7 +157,7 @@ export function parseDetails(text: string, clients: Client[], stores: KnownStore
     number: '', work_order: '', date: '', service_date: '', client_id: null, store_name: '', store_address: '', rest: '',
   };
   const clientByCode = (code: string) => clients.find((c) => c.invoice_code && c.invoice_code === code.toUpperCase())?.id ?? null;
-  const clientByName = (name: string) => clients.find((c) => company(c.name) === company(name))?.id ?? null;
+  const clientByName = (name: string) => clients.find((c) => namesOf(c).some((one) => company(one) === company(name)))?.id ?? null;
 
   const rows = readCells(text.replace(/[\u00a0]/g, ' ').replace(/[\u200b-\u200f\ufeff]/g, ''))
     .map((row) => row.map((cell) => cell.trim()).filter(Boolean));
@@ -207,11 +241,32 @@ export function parseDetails(text: string, clients: Client[], stores: KnownStore
       break;
     }
   }
+  // A store number in the text, such as "Loc # CBC111", names a saved store
+  const codes = [...new Set([...header.join('\n').matchAll(STORE_CODE)].map((m) => storeNumber(m[1])).filter((code) => code.length >= 3))];
+  if (codes.length && saved.length !== 1) {
+    const byCode = stores.filter((s) => s.number && codes.includes(storeNumber(s.number)));
+    const zipOf = (address: string) => readAddress(address).zip.slice(0, 5);
+    const fits = byCode.filter((s) => !found.store_address || !zip || zipOf(s.address) === zip);
+    if (new Set(fits.map((s) => `${s.name}\n${s.address}`)).size === 1) {
+      saved = fits;
+      found.store_address ||= fits[0].address;
+      // "Tucson - Loc # CBC111" says less than the saved name
+      if (!found.store_name || /\b(?:loc(?:ation)?|store|site)\b\.?\s*#/i.test(found.store_name)
+        || codes.some((code) => squash(found.store_name).includes(code))) found.store_name = fits[0].name;
+    }
+  }
   if (saved.length) {
     found.store_name ||= saved[0].name;
     const owners = new Set(saved.flatMap((s) => s.client_ids));
     if (owners.size === 1) found.client_id ??= [...owners][0];
   }
+
+  // Still nothing: a number inside a longer line, and the client named in a sentence or by an email domain
+  if (!found.work_order) {
+    const inline = header.map((line) => INLINE_ORDER.exec(line)).find(Boolean);
+    if (inline) order(inline[1]);
+  }
+  found.client_id ??= clientInText(text, clients);
 
   const job = rows.slice(table >= 0 ? table + 1 : end).map((row) => {
     if (!row.length) return '';

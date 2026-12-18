@@ -6,6 +6,7 @@ export interface ParsedJob {
   parts: Part[];
   options: Option[];
   problems: string[]; // things the person should check
+  kind?: 'quotation' | 'increase'; // from PROPOSAL: or INCREASE:, or from the introduction ("our increase request")
 }
 
 type Section = 'findings' | 'note' | 'scope' | 'breakdown' | 'done';
@@ -20,6 +21,26 @@ const PRODUCT = new RegExp(
   String.raw`^(${MONEY})${UNIT}\s*[x×*@]\s*(${MONEY})(?:\s*(?:/|per)\s*[a-z]+)?${UNIT}(?:\s*=\s*(${MONEY}))?$`, 'i');
 const FLAT = new RegExp(String.raw`^([-–−(]?)\s*(\$?)\s*[-–−]?\s*(${NUMBER})\)?$`);
 const PART = /^((?:\d+(?:st|nd|rd|th)|first|second|third)\s+)?(incurred|additional)(\s*(?:#|no\.?|-)?\s*\d+)?\s*(?::\s*(.*)|)$/i;
+// "PROPOSAL:" or "INCREASE:" starts the job; a greeting above it ("Please find our proposal below.") is left out
+const OPENING = /^(?:nte\s+|price\s+|cost\s+)?(proposal|increase|quote|quotation|estimate)(?:\s+request(?:ed)?)?\s*(?::\s*(.*))?$/i;
+// Lines before the job that only greet or introduce it: "Hi Nicole,", "Here is our quotation for this work order."
+const GREETING = /^(hi|hello|hey|dear|good\s+(morning|afternoon|evening|day)|greetings|hope\s+(you|this|all|everything))\b|^[a-z][\w.'-]*(\s+[a-z][\w.'-]*){0,2}\s*,$/i;
+const INTRO_START = /^(please\s+(find|see|review)|kindly\s+(find|see|review)|here\s+(is|are)|here's|attached|see\s+(below|attached)|as\s+(requested|discussed)|thank(s|\s+you)|following\s+(is|are)|we\s+are\s+(pleased|happy|sending)|sharing|sending)\b/i;
+const PAPERWORK = /\b(proposals?|quotes?|quotations?|estimates?|increase(\s+request)?s?|pricing|price)\b/i;
+const INTRO_WORDS = /\b(please|kindly|find|here|attached|below|following|see|our|sending|share|sharing|request(ed)?|review)\b/i;
+// After the totals, these end the job: what follows is the sign-off and the signature
+const CLOSING = /^(thank(s|\s+you)|best(\s+regards)?|regards|kind\s+regards|warm\s+regards|sincerely|cheers|respectfully|let\s+(us|me)\s+know|please\s+(let|feel|don't|do\s+not|contact|reach)|feel\s+free|looking\s+forward|if\s+you\s+have\s+any)\b/i;
+
+/** A line before the job that only greets or introduces it, and what kind of job it names. */
+function introduction(line: string): { kind?: 'quotation' | 'increase' } | null {
+  if (line.length > 200) return null;
+  const paperwork = PAPERWORK.exec(line);
+  const intro = GREETING.test(line) || INTRO_START.test(line) || Boolean(paperwork && INTRO_WORDS.test(line));
+  if (!intro) return null;
+  if (/\bincrease\b/i.test(line)) return { kind: 'increase' };
+  if (paperwork) return { kind: 'quotation' };
+  return {};
+}
 const HEADINGS: [RegExp, Section][] = [
   [/^notes?\s*(?::\s*(.*))?$/i, 'note'],
   [/^scope(?:\s+of\s+(?:the\s+)?works?)?\s*(?::\s*(.*))?$/i, 'scope'],
@@ -97,6 +118,8 @@ export function parseJob(text: string): ParsedJob {
   const plainList = isPlainList(text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
   let grand: number | null = null;
   let paragraph = false; // a blank line was seen
+  let kind: ParsedJob['kind'];
+  let headed = false; // PROPOSAL: or INCREASE: was written
 
   const start = (title: string) => {
     parts.push(blank(title));
@@ -125,6 +148,32 @@ export function parseJob(text: string): ParsedJob {
       paragraph = true;
       continue;
     }
+    const started = parts.some((one) => one.items.length || one.scope || one.note || one.findings);
+    const opening = OPENING.exec(line);
+    if (opening && !headed && !parts.some((one) => one.items.length || one.scope || one.note)) {
+      parts.length = 0;
+      section = 'findings';
+      kind = /increase/i.test(opening[1]) ? 'increase' : 'quotation';
+      headed = true;
+      paragraph = false;
+      write((opening[2] ?? '').trim());
+      continue;
+    }
+    // Greetings and introductions before the job are left out, and say whether it is an increase
+    if (!started && !headed) {
+      const intro = introduction(line);
+      if (intro) {
+        if (intro.kind && kind !== 'increase') kind = intro.kind;
+        paragraph = false;
+        continue;
+      }
+    }
+    // "Increase" written anywhere before the breakdown ("we need an NTE increase") makes it an increase
+    if (!headed && kind !== 'increase' && section !== 'breakdown' && section !== 'done' && /\b(?:nte\s+)?increase\b/i.test(line)) {
+      kind = 'increase';
+    }
+    // The sign-off after the totals ends the job
+    if (section === 'done' && (CLOSING.test(line) || /^>/.test(raw.trim()) || /^on\s.*\d{4}.*(wrote:?|<[^>]*@[^>]*>?)$/i.test(line))) break;
     const total = /^(grand\s+|sub\s*-?)?total\b(.*)$/i.exec(line);
     const figure = total && new RegExp(String.raw`(${MONEY})$`).exec(total[2]);
     const heading = PART.exec(line);
@@ -193,5 +242,5 @@ export function parseJob(text: string): ParsedJob {
     one.title ? `${one.title} total` : 'Total', one.stated, sums[n] - (parts.length === 1 ? off : 0)));
   compare('Grand total', grand, sums.reduce((a, b) => a + b, 0) - off);
 
-  return { parts: parts.map(({ stated, ...rest }) => rest), options, problems };
+  return { parts: parts.map(({ stated, ...rest }) => rest), options, problems, ...(kind ? { kind } : {}) };
 }

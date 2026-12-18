@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from '@/components/Icon';
 import { PasswordDialog } from '@/components/PasswordDialog';
+import { watchGmail } from '@/lib/gmailNews';
 import { api, okToLeave, sayError, unsaved } from '@/lib/api';
 import type { Company } from '@/lib/types';
 
@@ -44,8 +45,27 @@ interface Me {
 /** Shows nothing until it's clear who is signed in. If nobody is, api() opens the sign-in page. */
 function SignedIn({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
-  useEffect(() => { api<Me>('/auth/me').then(setMe).catch(sayError); }, []);
-  return me ? <Frame me={me}>{children}</Frame> : <p className="waiting" role="status">Loading…</p>;
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    let stopped = false;
+    // The back end can take a minute to start after npm run dev: keep waiting until it answers
+    const ask = async () => {
+      while (!stopped) {
+        try {
+          const answer = await api<Me>('/auth/me');
+          if (!stopped) setMe(answer);
+          return;
+        } catch (error) {
+          if (!(error as Error).message.startsWith("Can't reach the back end")) { sayError(error); return; }
+          if (!stopped) setStarting(true);
+        }
+      }
+    };
+    void ask();
+    return () => { stopped = true; };
+  }, []);
+  if (me) return <Frame me={me}>{children}</Frame>;
+  return <p className="waiting" role="status">{starting ? 'The app is still starting. This page opens by itself when it is ready…' : 'Loading…'}</p>;
 }
 
 function Frame({ me, children }: { me: Me; children: ReactNode }) {
@@ -55,6 +75,7 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
   const [company, setCompany] = useState('');
   const [changing, setChanging] = useState(false);
 
+  useEffect(() => watchGmail((to) => router.push(to)), [router]);
   useEffect(() => {
     const load = () => { api<Company>('/company').then(({ name }) => setCompany(withoutLegal(name))).catch(() => undefined); };
     load();

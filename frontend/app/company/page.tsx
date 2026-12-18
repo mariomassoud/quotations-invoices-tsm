@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
 import { AddressFields } from '@/components/AddressFields';
 import { type EmailPicture, EmailLookFields, pictureOf } from '@/components/EmailLookFields';
+import { GmailQuotes } from '@/components/GmailQuotes';
 import { Icon } from '@/components/Icon';
 import { PageHeader } from '@/components/PageHeader';
 import { Skeleton } from '@/components/Skeleton';
@@ -130,6 +131,8 @@ export default function CompanyPage() {
             )
             : <p className="hint">Loading…</p>}
         </Section>
+
+        <GmailQuotes />
 
         <Section title="New quotations and invoices" hint="They start with these. With a 0% rate there is no tax line.">
           <div className="grid">

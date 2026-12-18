@@ -37,6 +37,11 @@ services:
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_NAME: ${MAIL_NAME:-}
+      # The Gmail account read for quotations, set with: bash live.sh gmail
+      QUOTES_MAIL_USER: ${QUOTES_MAIL_USER:-}
+      QUOTES_MAIL_PASSWORD: ${QUOTES_MAIL_PASSWORD:-}
+      GMAIL_QUOTES: ${GMAIL_QUOTES:-}
+      TIME_ZONE: ${TIME_ZONE:-}
     depends_on:
       db: { condition: service_healthy }
 

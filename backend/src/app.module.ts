@@ -8,6 +8,8 @@ import { CompanyService } from './company.service';
 import { DatabaseService } from './database.service';
 import { EmailController, EmailLogoController } from './email.controller';
 import { EmailService } from './email.service';
+import { GmailQuotesController } from './gmail-quotes.controller';
+import { GmailQuotesService } from './gmail-quotes.service';
 import { InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
 import { QuotesController } from './quotes.controller';
@@ -18,8 +20,8 @@ import { SyncService } from './sync.service';
 
 @Module({
   controllers: [AuthController, CompanyController, ClientsController, StoresController, QuotesController,
-    InvoicesController, EmailController, EmailLogoController],
+    InvoicesController, EmailController, EmailLogoController, GmailQuotesController],
   providers: [DatabaseService, AuthService, CompanyService, ClientsService, StoresService, SyncService, QuotesService,
-    InvoicesService, EmailService],
+    InvoicesService, EmailService, GmailQuotesService],
 })
 export class AppModule {}

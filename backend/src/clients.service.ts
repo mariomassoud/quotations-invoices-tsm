@@ -31,9 +31,9 @@ export class ClientsService {
       other.id === alias?.client_id || nameKey(other.name) === nameKey(c.name));
     if (same) fail(`You already have this client: ${same.name}.`);
     const [client] = await this.db.query<Client>(
-      `INSERT INTO clients (name, contact, address, email, phone, invoice_code, invoice_last)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-      [c.name, c.contact, c.address, c.email, c.phone, c.invoice_code, c.invoice_last],
+      `INSERT INTO clients (name, contact, address, email, phone, invoice_code, invoice_last, other_names, domains)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+      [c.name, c.contact, c.address, c.email, c.phone, c.invoice_code, c.invoice_last, c.other_names, c.domains],
     );
     return client;
   }
@@ -42,9 +42,9 @@ export class ClientsService {
     const c = cleanClient(body);
     const [client] = await this.db.query<Client>(
       `UPDATE clients SET name = $1, contact = $2, address = $3, email = $4, phone = $5,
-         invoice_code = $6, invoice_last = $7
-       WHERE id = $8 RETURNING *`,
-      [c.name, c.contact, c.address, c.email, c.phone, c.invoice_code, c.invoice_last, id],
+         invoice_code = $6, invoice_last = $7, other_names = $8, domains = $9
+       WHERE id = $10 RETURNING *`,
+      [c.name, c.contact, c.address, c.email, c.phone, c.invoice_code, c.invoice_last, c.other_names, c.domains, id],
     );
     if (!client) throw new NotFoundException('That client no longer exists.');
     return client;
@@ -103,11 +103,17 @@ export class ClientsService {
       await query('INSERT INTO client_aliases (client_id, source_id, name_key) VALUES ($1, $2, $3)',
         [keep.id, source, nameKey(other.name)]);
       const code = keep.invoice_code ? keep : other;
+      // The other client's name becomes one of the other names, and its domains are kept
+      const names = [...new Map([...keep.other_names, other.name, ...other.other_names]
+        .filter((name) => name.toLowerCase() !== keep.name.toLowerCase())
+        .map((name) => [name.toLowerCase(), name])).values()];
+      const domains = [...new Set([...keep.domains, ...other.domains])];
       const [merged] = await query<Client>(
-        `UPDATE clients SET contact = $1, address = $2, email = $3, phone = $4, invoice_code = $5, invoice_last = $6
-         WHERE id = $7 RETURNING *`,
+        `UPDATE clients SET contact = $1, address = $2, email = $3, phone = $4, invoice_code = $5, invoice_last = $6,
+           other_names = $7, domains = $8
+         WHERE id = $9 RETURNING *`,
         [keep.contact || other.contact, keep.address || other.address, keep.email || other.email,
-          keep.phone || other.phone, code.invoice_code, code.invoice_last, keep.id]);
+          keep.phone || other.phone, code.invoice_code, code.invoice_last, names, domains, keep.id]);
       return merged;
     });
   }

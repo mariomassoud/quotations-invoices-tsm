@@ -68,6 +68,8 @@ Create an empty database, copy `backend/.env.example` to `backend/.env`, fill in
 | `backend/src/mail.ts` | The invoice email: subject, message and signature |
 | `backend/src/email.service.ts` | Sends invoices through Gmail and remembers the addresses |
 | `frontend/components/EmailDialog.tsx` | The email window |
+| `backend/src/gmail-quotes.service.ts` | Makes quotations from Gmail reply drafts |
+| `backend/src/reading/` | A copy of the text reader in `frontend/lib`, for the Gmail quotations. After changing `parseJob.ts`, `parseDetails.ts` or `address.ts` in `frontend/lib`, run `npm run reading` |
 | `backend/src/auth.service.ts` | Sign-in, and locking everything behind it |
 | `live.sh`, `docker-compose.live.yml`, `Caddyfile` | Running it on a server |
 | `backend/src/database.service.ts` | Connects to Postgres and creates the tables |
@@ -87,6 +89,22 @@ Invoices are sent through Google Workspace (Gmail), from accounting@totalsiteman
 3. **Save it.** Online: `bash live.sh email`. On your computer: `npm run email`, then restart the app. Both try the sign-in once, without sending anything.
 
 A new app password is needed when the Google password changes. Make one and run the same command again. The name people see and the signature are changed in the email window itself; the ones it starts with are in `backend/src/mail.ts`.
+
+## Quotations from Gmail
+
+The app looks at your Gmail drafts about once a minute. It never sends anything.
+
+1. In the work order conversation, click **Reply** and write the proposal or the increase, with its breakdown and total. A greeting, a line like "Please find our increase request below" and your sign-off are left out of the quotation. PROPOSAL: or INCREASE: at the top still work.
+2. Close the draft.
+3. About 2 minutes after the draft last changed, the quotation PDF is attached to it. Open the draft, check it and send it yourself. **Check Gmail now** in **Company details** does it right away.
+
+Only reply drafts with a breakdown and a total get a quotation; other drafts are left alone, and so are drafts saved before the Gmail account was set up. Changing a draft and closing it again updates the same quotation and replaces the PDF. It is an increase when the draft says so ("INCREASE:" or "our increase request"), otherwise a quotation.
+
+The work order number comes from the subject, the store from the work order PDF in the conversation, and the client from the PDF, the subject or the sender's email address. A client known under another name or with its own email domain (for example Siteworks FM and siteworksconsulting.com) is recognized once that is added under **Other names** and **Email domains** of the client.
+
+If something is missing, a yellow note at the top of the draft says what. Fix it, delete the note and close the draft. Scanned work orders (pictures, not text) can't be read.
+
+It reads its own Gmail account, which can be another one than the one sending invoices. Make an app password for that account (as under Email above), then run `npm run gmail` on your computer, or `bash live.sh gmail` online, and restart the app. It needs IMAP on in that Gmail (Settings, Forwarding and POP/IMAP). **Company details** shows the last check and what was made. To turn it off, put `GMAIL_QUOTES=off` in `.env`. Dates use Houston time; another zone goes in `TIME_ZONE`.
 
 ## Sign-in
 

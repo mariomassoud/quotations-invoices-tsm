@@ -70,6 +70,8 @@ export interface Client {
   phone: string;
   invoice_code: string | null; // "TH" in INV-TH-078
   invoice_last: number; // the last number used before invoices were made here
+  other_names: string[]; // "Siteworks Consulting" for Siteworks FM LLC
+  domains: string[]; // "siteworksconsulting.com"
 }
 
 export interface Store {
@@ -160,6 +162,26 @@ function cleanCurrency(value: unknown): string {
   return /^[A-Z]{3}$/.test(code) ? code : fail('Currency must be a 3-letter code such as USD.');
 }
 
+/** A list typed with commas or sent as a list: trimmed, without blanks or the same entry twice. */
+function listOf(value: unknown, longest: number): string[] {
+  const parts = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,;\n]/) : [];
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const part of parts) {
+    if (typeof part !== 'string') continue;
+    const clean = part.replace(/\s+/g, ' ').trim();
+    if (!clean || seen.has(clean.toLowerCase())) continue;
+    if (clean.length > longest) fail(`"${clean.slice(0, 40)}…" is too long.`);
+    seen.add(clean.toLowerCase());
+    list.push(clean);
+  }
+  return list;
+}
+
+/** "Nicole@SiteworksConsulting.com", "@siteworksconsulting.com" or "https://www.siteworksconsulting.com/" all give siteworksconsulting.com */
+export const domainOf = (value: string) => value.toLowerCase().trim()
+  .replace(/^.*@/, '').replace(/^[a-z]+:\/\//, '').replace(/^www\./, '').replace(/[/?#].*$/, '');
+
 export function cleanClient(value: unknown): Omit<Client, 'id'> {
   const row = asRow(value);
   const client = {
@@ -170,8 +192,14 @@ export function cleanClient(value: unknown): Omit<Client, 'id'> {
     phone: text(row.phone, 60),
     invoice_code: text(row.invoice_code, 12).toUpperCase(),
     invoice_last: Number(text(row.invoice_last, 12) || 0),
+    other_names: listOf(row.other_names, 200).filter((name) => name.toLowerCase() !== text(row.name, 200).toLowerCase()),
+    domains: listOf(row.domains, 253).map(domainOf),
   };
   if (!client.name) fail("Enter the client's name.");
+  if (client.other_names.length > 20) fail('That is too many other names. The most is 20.');
+  if (client.domains.length > 20) fail('That is too many email domains. The most is 20.');
+  const wrong = client.domains.find((domain) => !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(domain));
+  if (wrong !== undefined) fail(`"${wrong}" is not an email domain. Write it like siteworksconsulting.com.`);
   if (!/^[A-Z0-9]*$/.test(client.invoice_code)) fail('The invoice code can only have letters and numbers, such as TH.');
   if (!Number.isInteger(client.invoice_last) || client.invoice_last < 0 || client.invoice_last > 9_999_999) {
     fail('The last invoice number must be a whole number, such as 78.');

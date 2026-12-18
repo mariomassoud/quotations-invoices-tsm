@@ -42,6 +42,10 @@ const SCHEMA = `
   -- invoice_code is null until it is first set. invoice_last is the last number used before this app.
   ALTER TABLE clients ADD COLUMN IF NOT EXISTS invoice_code text;
   ALTER TABLE clients ADD COLUMN IF NOT EXISTS invoice_last integer NOT NULL DEFAULT 0;
+  -- Other names a client goes by, and the email domains its people write from, for recognizing it in
+  -- pasted text and in Gmail. Kept here only: the hourly update from the other system leaves them alone.
+  ALTER TABLE clients ADD COLUMN IF NOT EXISTS other_names text[] NOT NULL DEFAULT '{}';
+  ALTER TABLE clients ADD COLUMN IF NOT EXISTS domains text[] NOT NULL DEFAULT '{}';
 
   CREATE TABLE IF NOT EXISTS invoices (
     id serial PRIMARY KEY,
@@ -135,6 +139,17 @@ const SCHEMA = `
   INSERT INTO email_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
   -- A logo only for emails, kept small. Without one, emails use the company logo.
   ALTER TABLE email_settings ADD COLUMN IF NOT EXISTS logo bytea;
+
+  -- Gmail conversations whose reply draft got a quotation, or what was missing
+  CREATE TABLE IF NOT EXISTS gmail_quotes (
+    thread_id text PRIMARY KEY,
+    subject text NOT NULL DEFAULT '',
+    quote_id integer REFERENCES quotes(id) ON DELETE SET NULL,
+    problem text,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  ALTER TABLE gmail_quotes ADD COLUMN IF NOT EXISTS fingerprint text;
+  CREATE TABLE IF NOT EXISTS gmail_accounts (account text PRIMARY KEY, since timestamptz NOT NULL DEFAULT now());
   CREATE INDEX IF NOT EXISTS quotes_work_order ON quotes (work_order);
 `;
 
