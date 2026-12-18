@@ -2,8 +2,8 @@ import { HttpException, Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseService } from './database.service';
-import { checkPassword, cleanEmail } from './passwords';
-import { asRow } from './quote';
+import { checkPassword, cleanEmail, hashPassword, passwordProblem } from './passwords';
+import { asRow, fail } from './quote';
 
 export interface User {
   id: number;
@@ -14,8 +14,8 @@ export interface User {
 const COOKIE = 'quotations_session';
 const DAY = 86_400;
 const LASTS = 30 * DAY; // seconds a sign-in lasts. Using the app keeps it going.
-const WINDOW = 15 * 60_000; // how long wrong tries count
-const TRIES = { account: 5, address: 30 };
+const WINDOW = 60_000; // how long wrong tries count
+const TRIES = { account: 10, address: 30 };
 
 // The only addresses that answer without a sign-in
 const OPEN = new Set(['POST /api/auth/login', 'POST /api/auth/logout', 'GET /api/auth/me']);
@@ -83,6 +83,25 @@ export class AuthService {
     this.setCookie(response, '', 0);
   }
 
+  /** Needs the current password, so an unlocked computer isn't enough. Signs out everywhere else. */
+  async changePassword(body: unknown, request: IncomingMessage, response: ServerResponse) {
+    const user = await this.user(request, response);
+    if (!user) fail('Nobody is signed in.');
+    const { current, next } = asRow(body);
+    const key = `password ${user.id}`;
+    this.count([[key, TRIES.account]]);
+    const [{ password }] = await this.db.query<{ password: string }>('SELECT password FROM users WHERE id = $1', [user.id]);
+    if (typeof current !== 'string' || current.length > 200 || !await checkPassword(current, password)) {
+      fail('The current password is not right.');
+    }
+    this.tries.delete(key);
+    if (typeof next !== 'string') fail('Type the new password.');
+    const problem = next === current ? 'Choose a password that is different from the current one.' : passwordProblem(next);
+    if (problem) fail(problem);
+    await this.db.query('UPDATE users SET password = $1 WHERE id = $2', [await hashPassword(next), user.id]);
+    await this.db.query('DELETE FROM sessions WHERE user_id = $1 AND token <> $2', [user.id, digest(this.token(request))]);
+  }
+
   /** Who is signed in, or null. */
   async user(request: IncomingMessage, response: ServerResponse): Promise<User | null> {
     const token = this.token(request);
@@ -123,7 +142,7 @@ export class AuthService {
       const tries = before && before.until > now ? before : { count: 0, until: now + WINDOW };
       tries.count += 1;
       this.tries.set(key, tries);
-      if (tries.count > most) throw new HttpException('Too many tries. Wait 15 minutes and try again.', 429);
+      if (tries.count > most) throw new HttpException('Too many tries. Wait 1 minute and try again.', 429);
     }
   }
 }

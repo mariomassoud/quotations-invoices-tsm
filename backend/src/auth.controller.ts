@@ -22,6 +22,12 @@ export class AuthController {
     return { name, email };
   }
 
+  @Post('password')
+  @HttpCode(204)
+  async password(@Body() body: unknown, @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    await this.auth.changePassword(body, request, response);
+  }
+
   @Post('logout')
   @HttpCode(204)
   async logout(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {

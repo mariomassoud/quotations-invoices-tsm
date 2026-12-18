@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from '@/components/Icon';
+import { PasswordDialog } from '@/components/PasswordDialog';
 import { api, okToLeave, sayError, unsaved } from '@/lib/api';
 import type { Company } from '@/lib/types';
 
@@ -52,6 +53,7 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
   const router = useRouter();
   const page = useRef<HTMLElement>(null);
   const [company, setCompany] = useState('');
+  const [changing, setChanging] = useState(false);
 
   useEffect(() => {
     const load = () => { api<Company>('/company').then(({ name }) => setCompany(withoutLegal(name))).catch(() => undefined); };
@@ -133,11 +135,15 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
                   <Icon name={icon} size={14} />{name}
                 </Link>
               ))}
+              {section.name === 'Admin' && !me.open && (
+                <button type="button" onClick={() => setChanging(true)}><Icon name="key" size={14} />Change password</button>
+              )}
             </div>
           ))}
         </nav>
       </aside>
       <main ref={page}>{children}</main>
+      {changing && <PasswordDialog email={me.email} onClose={() => setChanging(false)} />}
     </div>
   );
 }

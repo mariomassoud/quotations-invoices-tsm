@@ -14,6 +14,7 @@ compose() { "${DOCKER[@]}" compose -f docker-compose.live.yml "$@"; }
 need_settings() { [ -f .env ] || { echo "Run this first: bash live.sh setup"; exit 1; }; }
 
 start() {
+  mkdir -p backups # before Docker makes it, or it belongs to root
   compose up -d --build --remove-orphans
   echo "Waiting for the app..."
   for _ in $(seq 60); do

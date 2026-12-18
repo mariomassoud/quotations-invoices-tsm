@@ -75,7 +75,7 @@ Check the totals and the PDF with `npm test`.
 
 ## Sign-in
 
-On your own computer the app is open until you add the first person. Then everyone has to sign in. With the app set up, run `npm run user` and type an email, a name and a password. Run it again to add someone, give a new password or remove someone. Online it always needs a sign-in.
+On your own computer the app is open until you add the first person. Then everyone has to sign in. With the app set up, run `npm run user` and type an email, a name and a password. Run it again to add someone, give a new password or remove someone. Online it always needs a sign-in. Everyone can change their own password with **Change password** in the menu. If someone forgot theirs, `npm run user` (online: `bash live.sh user`) gives a new one.
 
 ## Put it online
 

@@ -100,9 +100,10 @@ input[type=radio] { width: 15px; height: 15px; margin: 0; padding: 0; box-shadow
 [data-menu=closed] .menu { visibility: hidden; }
 .menu nav { display: grid; gap: 14px; width: 239px; padding: 14px 8px; }
 .menu h2 { padding: 4px; color: var(--muted); font-size: 10px; font-weight: 500; letter-spacing: .05em; text-transform: uppercase; }
-.menu a { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 1px; padding: 7px 8px; border-radius: 2px; color: var(--text-2); font-size: 12px; font-weight: 500; }
-.menu a:hover { color: var(--text); background: color-mix(in srgb, var(--text) 4%, transparent); }
+.menu :is(a, nav button) { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 1px; padding: 7px 8px; border-radius: 2px; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.menu :is(a, nav button):hover { color: var(--text); background: color-mix(in srgb, var(--text) 4%, transparent); }
 .menu a[aria-current] { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
+.menu nav button { justify-content: flex-start; width: 100%; height: auto; border: 0; background: none; line-height: inherit; text-align: left; }
 .menu-shade { display: none; }
 main { grid-column: 2; min-width: 0; overflow: auto; padding: 0 24px 24px; scroll-padding-top: 76px; }
 
@@ -368,6 +369,8 @@ dialog .buttons { position: sticky; z-index: 5; bottom: 0; justify-content: flex
 dialog .buttons button { height: 40px; padding: 0 16px; }
 dialog .first { margin-right: auto; }
 dialog .problem { margin-top: 12px; }
+.passwords { display: grid; gap: 14px; }
+.passwords .check { margin-top: 0; }
 .same { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .choices { max-height: 180px; min-width: 0; overflow-y: auto; margin: 18px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .choices legend { margin-left: -4px; padding: 0 4px; color: var(--text-2); font-size: 12px; font-weight: 500; }
