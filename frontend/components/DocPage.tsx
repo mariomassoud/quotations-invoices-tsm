@@ -12,7 +12,7 @@ import type { Client, Company, Job, QuoteSummary, SavedInvoice, SavedQuote, Stor
  * Opens a saved quotation or invoice (/quotes/5), a blank one (/quotes/new), a copy
  * (/quotes/new?copy=5) or an invoice made from a quotation (/invoices/new?quote=5).
  */
-async function load(doc: Doc, id: string, copy: string | null, quote: string | null): Promise<Loaded> {
+async function load(doc: Doc, id: string, copy: string | null, quote: string | null, date: string | null): Promise<Loaded> {
   const from = id !== 'new' ? `${PATH[doc]}/${id}` : copy ? `${PATH[doc]}/${copy}` : quote ? `/quotes/${quote}` : null;
   const [quotes, clients, stores, company, saved] = await Promise.all([
     api<QuoteSummary[]>('/quotes'), api<Client[]>('/clients'), api<Store[]>('/stores'), api<Company>('/company'),
@@ -25,7 +25,9 @@ async function load(doc: Doc, id: string, copy: string | null, quote: string | n
     work_order: '', date: '', store_name: '', store_address: '',
     currency: company.currency, tax_name: company.tax_name, tax_rate: company.tax_rate, parts: [], options: [],
   };
-  const fresh = { ...job, date: today(), work_order: copy ? '' : job.work_order };
+  // A new invoice for a chosen day (/invoices/new?date=2026-12-17) starts on that day
+  const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today();
+  const fresh = { ...job, date: day, work_order: copy ? '' : job.work_order };
   return {
     ...lists, id: null, clientId: saved?.client_id ?? null,
     data: doc === 'invoice'
@@ -39,7 +41,8 @@ function Content({ doc }: { doc: Doc }) {
   const query = useSearchParams();
   const copy = query.get('copy');
   const quote = query.get('quote');
-  const page = `${doc}/${id}/${copy ?? ''}/${quote ?? ''}`;
+  const date = query.get('date');
+  const page = `${doc}/${id}/${copy ?? ''}/${quote ?? ''}/${date ?? ''}`;
   const [loaded, setLoaded] = useState<{ page: string; data: Loaded } | null>(null);
 
   // Before painting, so saving a new one doesn't make the page flicker
@@ -50,9 +53,9 @@ function Content({ doc }: { doc: Doc }) {
       return;
     }
     let current = true;
-    load(doc, id, copy, quote).then((data) => { if (current) setLoaded({ page, data }); }).catch(sayError);
+    load(doc, id, copy, quote, date).then((data) => { if (current) setLoaded({ page, data }); }).catch(sayError);
     return () => { current = false; };
-  }, [doc, id, copy, quote, page]);
+  }, [doc, id, copy, quote, date, page]);
 
   if (loaded?.page !== page) return <><PageHeader title={doc === 'invoice' ? 'Invoice' : 'Quotation'} /><Skeleton /></>;
   return <QuoteForm key={page} loaded={loaded.data} />;

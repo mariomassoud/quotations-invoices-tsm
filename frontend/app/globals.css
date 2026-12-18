@@ -594,3 +594,53 @@ dialog[data-leaving]::backdrop { opacity: 0; transition: opacity .14s ease-in; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* The Date button above the invoices, and its choices */
+.date-filter { position: relative; display: flex; flex: none; align-items: center; gap: 2px; }
+.date-button { gap: 8px; height: 40px; padding: 0 12px; }
+.date-button small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.date-button.set { border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); color: color-mix(in srgb, var(--accent) 75%, var(--text)); }
+.date-button.set small { color: color-mix(in srgb, var(--accent) 55%, var(--text-2)); }
+.date-clear { width: 28px; height: 28px; }
+.date-pop { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; display: grid; grid-template-columns: 210px 292px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elevated); box-shadow: 0 12px 32px rgba(15, 23, 42, .18); animation: pop-in .14s ease both; }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } }
+.date-pop .presets { margin: 0; padding: 6px; border-right: 1px solid var(--border); background: var(--bg-soft); list-style: none; }
+.date-pop .presets button { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border: 0; background: none; font-size: 13px; text-align: left; }
+.date-pop .presets button:hover { background: var(--bg-elevated); }
+.date-pop .presets button[aria-pressed=true] { background: var(--accent-soft); color: color-mix(in srgb, var(--accent) 75%, var(--text)); font-weight: 600; }
+.date-pop .presets small { color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
+.date-pop .pick { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 12px 14px; }
+.date-pop .month { display: flex; align-items: center; justify-content: space-between; }
+.date-pop .month strong { font-size: 14px; font-weight: 600; }
+.date-pop .month .tool { width: 28px; height: 28px; }
+.date-pop .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px 0; }
+.date-pop .days .weekday { padding: 2px 0 4px; color: var(--muted); font-size: 11px; font-weight: 600; text-align: center; }
+.date-pop .days button { position: relative; height: 32px; padding: 0; border: 0; border-radius: 0; background: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+.date-pop .days button:hover { border-radius: 6px; background: var(--bg-soft); }
+.date-pop .days button.has::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
+.date-pop .days button.today { color: var(--accent); font-weight: 700; }
+.date-pop .days button.in { background: var(--accent-soft); }
+.date-pop .days button.start { border-radius: 6px 0 0 6px; }
+.date-pop .days button.end { border-radius: 0 6px 6px 0; }
+.date-pop .days button.start.end { border-radius: 6px; }
+.date-pop .days button.start, .date-pop .days button.end { background: var(--accent); color: #fff; font-weight: 600; }
+.date-pop .days button.start.has::after, .date-pop .days button.end.has::after { background: #fff; }
+.date-pop .hint { margin: 0; font-size: 12px; }
+.date-pop .between { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.date-pop .between label { min-width: 0; margin: 0; font-size: 12px; }
+.date-pop .between input { width: 100%; min-width: 0; height: 34px; padding: 0 8px; font-size: 13px; }
+
+/* The line under the toolbar when dates are chosen: what they add up to, and how that compares */
+.period { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: -2px 0 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); color: var(--text-2); font-size: 13px; }
+.period strong { color: var(--text); font-weight: 600; }
+.period .up { color: var(--success); font-weight: 500; }
+.period .down { color: var(--error); font-weight: 500; }
+.period .muted { color: var(--muted); }
+.period .new-on-day { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-weight: 500; }
+
+@media (max-width: 760px) {
+  .date-pop { position: fixed; top: auto; right: 8px; bottom: 8px; left: 8px; grid-template-columns: minmax(0, 1fr); max-height: 85vh; overflow: auto; }
+  .date-pop .presets { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-right: 0; border-bottom: 1px solid var(--border); }
+  .date-pop .presets small { display: none; }
+}

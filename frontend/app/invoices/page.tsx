@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { Badge } from '@/components/Badge';
+import { DateFilter } from '@/components/DateFilter';
 import { EmailDialog } from '@/components/EmailDialog';
 import { type Column, DataTable } from '@/components/DataTable';
 import { Icon } from '@/components/Icon';
@@ -12,40 +13,47 @@ import { Skeleton } from '@/components/Skeleton';
 import { addUp, api, money, say, sayError, shortDate } from '@/lib/api';
 import { ask } from '@/lib/ask';
 import { rememberList } from '@/lib/back';
+import { PRESETS, inRange, previous, rangeText, readRange } from '@/lib/dates';
 import type { Client, InvoiceSummary } from '@/lib/types';
 
 const count = (n: number) => `${n} ${n === 1 ? 'invoice' : 'invoices'}`;
 
-/** "2026-12", this month or a number of months before it. */
-function month(before: number): string {
-  const day = new Date();
-  day.setDate(1);
-  day.setMonth(day.getMonth() - before);
-  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}`;
-}
-
-// The cards above the list: each adds up some of the invoices, and shows only those when clicked
+// The cards above the list: each adds up some of the invoices of the chosen dates, and shows only those when clicked
 const CARDS: { key: string; name: string; tone?: string; has: (i: InvoiceSummary) => boolean }[] = [
   { key: '', name: 'All', has: () => true },
-  { key: 'month', name: 'This month', has: (i) => i.date.startsWith(month(0)) },
-  { key: 'last', name: 'Last month', has: (i) => i.date.startsWith(month(1)) },
-  { key: 'unsent', name: 'Not emailed', has: (i) => !i.missing && !i.emailed_at },
+  { key: 'emailed', name: 'Emailed', has: (i) => Boolean(i.emailed_at) },
+  { key: 'unsent', name: 'Not emailed', tone: 'warning', has: (i) => !i.missing && !i.emailed_at },
   { key: 'incomplete', name: 'Incomplete', tone: 'error', has: (i) => Boolean(i.missing) },
 ];
+
+const sum = (list: InvoiceSummary[]) => list.reduce((total, i) => total + (Number(i.total) || 0), 0);
 
 // Kept while the app is open, so going back shows the list straight away, where you left it
 let last: { invoices: InvoiceSummary[]; clients: Client[] } | null = null;
 
 function InvoicesPage() {
   const router = useRouter();
-  const clientId = useSearchParams().get('client') ?? ''; // in the address, so Back keeps the filter
+  const query = useSearchParams(); // the client and the dates are in the address, so Back keeps them
+  const clientId = query.get('client') ?? '';
+  // Today's invoices unless other dates are chosen; ?range=all shows all time. Clear filters goes back to today.
+  const dates = readRange(query.get('range') ?? (query.get('from') ? null : 'today'), query.get('from'), query.get('to'));
   const [invoices, setInvoices] = useState<InvoiceSummary[] | null>(() => last?.invoices ?? null);
   const [clients, setClients] = useState<Client[]>(() => last?.clients ?? []);
   const [search, setSearch] = useState('');
   const [card, setCard] = useState('');
   const [ticked, setTicked] = useState<Set<number>>(new Set());
   const [emailing, setEmailing] = useState<InvoiceSummary | null>(null);
-  useEffect(() => rememberList('invoice'), [clientId]);
+  useEffect(() => rememberList('invoice'), [query]);
+
+  /** Changes some of what is in the address, and keeps the rest. */
+  const place = (changes: Record<string, string | null>) => {
+    const next = new URLSearchParams(query.toString());
+    for (const [name, value] of Object.entries(changes)) {
+      if (value) next.set(name, value); else next.delete(name);
+    }
+    const text = next.toString();
+    router.replace(text ? `/invoices?${text}` : '/invoices', { scroll: false });
+  };
 
   useEffect(() => {
     Promise.all([api<InvoiceSummary[]>('/invoices'), api<Client[]>('/clients')])
@@ -77,12 +85,32 @@ function InvoicesPage() {
     const all = [i.number, i.work_order, i.client, i.store_name, i.store_address].join(' ').toLowerCase();
     return (!clientId || String(i.client_id) === clientId) && words.every((word) => all.includes(word));
   });
-  const found = matching.filter((CARDS.find((c) => c.key === card) ?? CARDS[0]).has);
+  const { range } = dates;
+  const dated = range ? matching.filter((i) => inRange(i.date, range)) : matching;
+  const found = dated.filter((CARDS.find((c) => c.key === card) ?? CARDS[0]).has);
+
+  // How the chosen dates compare with the same number of days just before
+  const before = range ? previous(range) : null;
+  const earlier = before ? matching.filter((i) => inRange(i.date, before)) : [];
+  const change = before && sum(earlier) > 0 ? Math.round(((sum(dated) - sum(earlier)) / sum(earlier)) * 100) : null;
+  const preset = PRESETS.find((p) => p.key === dates.key);
+
+  // For the dots on the little calendar: the invoices of each day, for this client and search
+  const perDay = new Map<string, { count: number; total: string }>();
+  const byDay = new Map<string, InvoiceSummary[]>();
+  for (const i of matching) if (i.date) byDay.set(i.date, [...byDay.get(i.date) ?? [], i]);
+  for (const [day, list] of byDay) perDay.set(day, { count: list.length, total: addUp(list) });
   const chosen = found.filter((i) => ticked.has(i.id)); // only what you can see gets deleted
   const clear = () => {
     setSearch('');
     setCard('');
     router.replace('/invoices', { scroll: false });
+  };
+  const chooseDates = (choice: { range: string } | { from: string; to: string } | null) => {
+    setCard('');
+    if (!choice) place({ range: 'all', from: null, to: null });
+    else if ('range' in choice) place({ range: choice.range, from: null, to: null });
+    else place({ range: null, from: choice.from, to: choice.to === choice.from ? null : choice.to });
   };
   const tick = (ids: number[], on: boolean) => setTicked((old) => {
     const next = new Set(old);
@@ -168,10 +196,10 @@ function InvoicesPage() {
       </PageHeader>
       <div className="kpis" role="group" aria-label="Show">
         {CARDS.map(({ key, name, tone, has }) => {
-          const list = matching.filter(has);
+          const list = dated.filter(has);
           return (
             <button key={key} type="button" aria-pressed={card === key} className={list.length ? tone : undefined} onClick={() => setCard(key)}>
-              <span>{name}</span><strong>{list.length}</strong><small>{addUp(list) || '$0.00'}</small>
+              <span>{key === '' ? range ? preset?.name ?? rangeText(range) : 'All time' : name}</span><strong>{list.length}</strong><small>{addUp(list) || '$0.00'}</small>
             </button>
           );
         })}
@@ -189,15 +217,37 @@ function InvoicesPage() {
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search invoices"
               placeholder="Search by invoice, work order, client, store, address..." />
             <select name="client" aria-label="Client" value={clientId}
-              onChange={(e) => router.replace(e.target.value ? `/invoices?client=${e.target.value}` : '/invoices', { scroll: false })}>
+              onChange={(e) => place({ client: e.target.value || null })}>
               <option value="">All clients</option>
               {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            {(clientId || card || search) && <button type="button" onClick={clear}>Clear filters</button>}
+            <DateFilter chosen={dates} perDay={perDay} onChoose={chooseDates} />
+            {(clientId || card || search || dates.key !== 'today') && <button type="button" onClick={clear}>Clear filters</button>}
           </div>
         )}
+      {range && (
+        <p className="period" role="status">
+          <Icon name="calendar" size={15} />
+          <strong>{rangeText(range, range.from === range.to)}</strong>
+          <span>{dated.length} {dated.length === 1 ? 'invoice' : 'invoices'}, {addUp(dated) || '$0.00'}</span>
+          {before && (
+            <span className={change === null ? 'muted' : change >= 0 ? 'up' : 'down'}
+              title={`${rangeText(before)}: ${earlier.length} ${earlier.length === 1 ? 'invoice' : 'invoices'}, ${addUp(earlier) || '$0.00'}`}>
+              {change === null
+                ? `Nothing in ${rangeText(before)} to compare with`
+                : `${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}% vs ${rangeText(before)} (${addUp(earlier)})`}
+            </span>
+          )}
+          {range.from === range.to && (
+            <Link href={`/invoices/new?date=${range.from}`} className="new-on-day"><Icon name="plus" size={14} />New invoice on this day</Link>
+          )}
+        </p>
+      )}
       <DataTable name="invoices" columns={columns} rows={found} filter={`${search} ${clientId} ${card}`}
-        empty="Nothing matches these filters." onOpen={(i) => router.push(`/invoices/${i.id}`)} ticked={ticked} onTick={tick} />
+        empty={range && !search && !clientId && !card
+          ? `No invoices ${range.from === range.to ? `on ${rangeText(range, true)}` : `from ${rangeText(range)}`}.`
+          : 'Nothing matches these filters.'}
+        onOpen={(i) => router.push(`/invoices/${i.id}`)} ticked={ticked} onTick={tick} />
       {emailing && (
         <EmailDialog invoiceId={emailing.id} title={emailing.number} onClose={() => setEmailing(null)}
           onSent={(sent) => {

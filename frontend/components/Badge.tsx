@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 interface Props {
-  tone?: 'neutral' | 'info' | 'warning' | 'error';
+  tone?: 'neutral' | 'info' | 'success' | 'warning' | 'error';
   title?: string;
   children: ReactNode;
 }
